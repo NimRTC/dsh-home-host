@@ -2,17 +2,17 @@
     "publishConfig":  {
                           "access":  "public"
                       },
-    "description":  "DSH stock review ledger plugin: post-close expectations, next-day verification, confidence calibration. Name reserved; first release in development.",
-    "homepage":  "https://github.com/NimRTC/dsh-stock-fupan",
+    "description":  "DSH home AI host: tenant-isolated apps with data at home; first app is the stock review ledger (post-close expectations, next-day verification, confidence calibration).",
+    "homepage":  "https://github.com/NimRTC/dsh-home-host",
     "version":  "0.0.0",
     "bugs":  {
-                 "url":  "https://github.com/NimRTC/dsh-stock-fupan/issues"
+                 "url":  "https://github.com/NimRTC/dsh-home-host/issues"
              },
-    "name":  "dsh-stock-fupan",
+    "name":  "dsh-home-host",
     "main":  "index.js",
     "repository":  {
                        "type":  "git",
-                       "url":  "git+https://github.com/NimRTC/dsh-stock-fupan.git"
+                       "url":  "git+https://github.com/NimRTC/dsh-home-host.git"
                    },
     "license":  "MIT"
 }

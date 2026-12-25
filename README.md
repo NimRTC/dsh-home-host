@@ -1,6 +1,8 @@
-# dsh-stock-fupan
+# dsh-home-host
 
-DeepSeek Harness (DSH) 股票复盘账本插件：盘后写下可证伪的预期，次日回填是否命中，按把握分做校准统计，让复盘可验证、成体系。
+DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型只处理本次任务上下文、应用按租户隔离。首个应用为股票复盘账本：盘后写下可证伪的预期，次日回填是否命中，按把握分做校准统计，让复盘可验证、成体系。
+
+> 原项目名 `dsh-stock-fupan`，2026 年改为中性平台名 `dsh-home-host`；股票复盘入口为 `homehost stock record|verify|report`。
 
 > 不荐股、不预测涨跌、不给买卖点、不代下单。本项目是个人复盘记录与统计工具，不构成任何投资建议。
 
