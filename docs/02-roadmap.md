@@ -24,7 +24,7 @@
 
 - [ ] README 与脱敏示例周报（只给统计表，不给真实持仓与标的原文可选脱敏）
 - [ ] 安装说明：DSH 插件安装命令、数据源配置（免费源默认即可跑）
-- [x] bundle 形态落地与实装验证（`dsh.bundle.patch` + `cordis.patch.yml`，`dsh plugin add` 装进 profile 并激活；插件本体仍为空壳，见 [05-dsh-shell.md](05-dsh-shell.md)）
+- [x] bundle 形态落地与实装验证（`dsh.bundle.patch` + `cordis.patch.yml` + `plugin.mjs` 注册 `homehost_stock` 工具，`dsh plugin add` 装进 profile 并激活；真实会话里尚未跑过，见 [05-dsh-shell.md](05-dsh-shell.md)）
 - [ ] 示例台账文件（虚构标的，演示格式）
 - [ ] GitHub 仓库发布：`dsh-home-host`（原 `dsh-stock-fupan` 改名，股票复盘为首个应用，入口 `homehost stock …`）
 

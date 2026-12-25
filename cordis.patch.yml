@@ -2,8 +2,7 @@
 # 行式 insert，字段与 @deepseek-ai/dsh-base/cordis.patch.yml 保持一致。
 - insert:
     - id: homehost
-      name: 'dsh-home-host/plugin.js'
+      name: 'dsh-home-host/plugin.mjs'
       config:
-        # 薄壳只负责把话接到 CLI，数据一律落在成员数据目录。
-        # 目前为空：插件本体尚未注册工具，见 docs/05-dsh-shell.md 的补齐顺序。
+        # 插件只做参数翻译，落盘全部由 CLI 完成；这里的 cli 名仅用于日志与报错定位。
         cli: 'homehost'

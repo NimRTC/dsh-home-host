@@ -1,0 +1,155 @@
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// DSH 插件入口（ESM：@deepseek-ai/dsh-tools 是 type: module）。
+//
+// 分工铁律：插件只负责把结构化参数翻译成 CLI 命令行，落盘全部由 CLI 完成。
+// 插件自己不写文件、不缓存行情、不做任何"顺手补全"。
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(HERE, 'bin', 'homehost.js');
+
+/** Cordis 插件名。 */
+export const name = 'dsh-home-host';
+
+/** 注册工具需要 ctx.tools。 */
+export const inject = ['tools'];
+
+/** 工具返回值：CLI 的原始输出原样回传，便于模型按真实报错追问。 */
+const RESULT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    command: { type: 'string', required: true },
+    ok: { type: 'boolean', required: true },
+    code: { type: 'integer', required: true },
+    stdout: { type: 'string', required: true },
+    stderr: { type: 'string', required: true },
+  },
+};
+
+/**
+ * 把参数翻成 argv。缺必填项时直接抛错，错误文案本身就是给模型的教学提示。
+ * 导出是为了单测能在没有 dsh 依赖的环境里直接校验命令行拼装。
+ * @param {object} args 已通过 schema 校验的参数。
+ * @returns {string[]} homehost 的子命令与开关。
+ */
+export function buildArgv(args) {
+  const { command, member, date, id, draft, save } = args;
+  const argv = ['stock', command, '--member', member];
+
+  if (command === 'record') {
+    if (draft === undefined) {
+      throw new Error(
+        'record 缺 draft：五要素（标的/预期/失效条件/把握分 1-5/验证时点）必须一次问齐，' +
+          '不要替用户猜。draft 形如 {"target":"…","expectation":"…","invalidation":"…","confidence":3,"verifyAt":"YYYY-MM-DD"}',
+      );
+    }
+    argv.push('--draft', JSON.stringify(draft));
+  }
+
+  if (command === 'verify' && date !== undefined) argv.push('--date', date);
+  if (command === 'verify' && id !== undefined) argv.push('--id', id);
+  if (command === 'report' && date !== undefined) argv.push('--date', date);
+  if (command === 'report' && save === true) argv.push('--save');
+
+  return argv;
+}
+
+/**
+ * 跑一次 CLI。非零退出不抛异常，而是把 stderr 交给模型自己读——"失败即真相"。
+ * @param {string[]} argv 子命令与开关。
+ * @returns {Promise<{code: number, stdout: string, stderr: string, ok: boolean}>} 原始结果。
+ */
+function runCli(argv) {
+  return new Promise((resolve) => {
+    execFile(
+      process.execPath,
+      [CLI, ...argv],
+      { cwd: HERE, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0;
+        resolve({ code, stdout: stdout ?? '', stderr: stderr ?? '', ok: code === 0 });
+      },
+    );
+  });
+}
+
+/**
+ * 注册 homehost_stock 工具。
+ *
+ * defineTool 用动态 import：这样在没有 dsh 依赖的普通仓库环境里，
+ * 本模块仍可被单测直接 import，只校验命令行拼装而不碰 dsh。
+ * @param {object} ctx cordis 上下文，需要 tools 服务。
+ */
+export async function apply(ctx) {
+  let defineTool;
+  try {
+    ({ defineTool } = await import('@deepseek-ai/dsh-tools'));
+  } catch (error) {
+    throw new Error(
+      'dsh-home-host 需要 @deepseek-ai/dsh-tools 才能注册工具；' +
+        '请用 `dsh plugin --profile <name> add -w file:<tarball>` 安装本包，让 pnpm 一并装上它的依赖。' +
+        `原始错误：${error && error.message}`,
+    );
+  }
+  ctx.tools.register(
+    defineTool({
+      name: 'homehost_stock',
+      description:
+        'Run the local stock-review ledger (homehost CLI) for one member: record a post-close expectation, ' +
+        'build a next-day verification draft, or render the natural-week report. The CLI owns all writes; ' +
+        'this tool only translates structured arguments into its command line. It never passes --confirm, ' +
+        'because choosing the result and attribution is a human decision that must not be automated.',
+      parameters: {
+        command: {
+          type: 'string',
+          enum: ['record', 'verify', 'report'],
+          required: true,
+          description:
+            'record = write today\'s expectation; verify = build the backfill draft for one entry (no --confirm); ' +
+            'report = render the natural-week report (Mon–Sun).',
+        },
+        member: {
+          type: 'string',
+          required: true,
+          description: 'Member whose ledger is used. Every path stays inside that member\'s tenant directory.',
+        },
+        draft: {
+          type: 'object',
+          additionalProperties: true,
+          description:
+            'record only. The five elements as one object: target, expectation, invalidation, confidence (1-5), ' +
+            'verifyAt (YYYY-MM-DD, not earlier than the record date). Ask the user for all five; never invent one.',
+        },
+        date: {
+          type: 'string',
+          description: 'verify/report only. Ledger date in YYYY-MM-DD; verify defaults to the most recent unfinished day.',
+        },
+        id: {
+          type: 'string',
+          description: 'verify only. Expectation id to build a draft for, when several entries share a day.',
+        },
+        save: {
+          type: 'boolean',
+          description: 'report only. Write the rendered report next to the ledger instead of only printing it.',
+        },
+      },
+      output: {
+        schema: RESULT_SCHEMA,
+        render: (_args, value) => [
+          {
+            type: 'text',
+            text: value.ok ? value.stdout : `${value.stdout}\n${value.stderr}`.trim(),
+          },
+        ],
+      },
+      async execute(args) {
+        const argv = buildArgv(args);
+        const result = await runCli(argv);
+        return { command: args.command, ...result };
+      },
+    }),
+  );
+}
