@@ -1,5 +1,7 @@
 # dsh-home-host
 
+[![CI](https://github.com/NimRTC/dsh-home-host/actions/workflows/ci.yml/badge.svg)](https://github.com/NimRTC/dsh-home-host/actions/workflows/ci.yml)
+
 DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型只处理本次任务上下文、应用按「成员 × 应用」双层租户隔离。首个租户应用为股票复盘账本：盘后写下可证伪的预期，次日回填是否命中，按把握分做校准统计，让复盘可验证、成体系。
 
 > 原项目名 `dsh-stock-fupan`，2026 年改为中性平台名 `dsh-home-host`；股票复盘入口为 `homehost stock record|verify|report`。
@@ -16,6 +18,58 @@ DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型�
 - 成员身份是与操作系统无关的内部档案（本地 PIN/会话），兼容 Windows 与未来 Linux。
 
 完整设计（双层租户、成员身份、上下文最小化、能力白名单、跨平台规则、应用接入契约）见 [平台架构](docs/04-platform-architecture.md)。股票账本是首个租户应用，其数据位于 `data/<member>/stock/`。
+
+## 快速开始
+
+要求 Node.js ≥ 18（CI 与开发环境用 24.x），无外部服务依赖。
+
+```bash
+git clone git@github.com:NimRTC/dsh-home-host.git
+cd dsh-home-host
+npm install
+
+# 1) 建成员（内部档案，PIN 只存哈希）并登录
+node bin/homehost.js member add alice --pin 1234
+node bin/homehost.js member login alice --pin 1234      # 拿到 session token
+
+# 2) 初始化股票应用（按 tenant.json 清单校验能力白名单）
+node bin/homehost.js app init stock --member alice
+
+# 3) 盘后记录一条可证伪预期（五要素缺一不可，一天最多 5 条）
+node bin/homehost.js stock record --member alice \
+  --target 600036 --confidence 3 --verify-at 2026-12-26 \
+  --expectation "若明日收盘站上 MA5 则延续" \
+  --invalidation "收盘跌破 MA5"
+
+# 4) 次日生成回填草稿（只给客观数据与候选），人工确认后落盘
+node bin/homehost.js stock verify --member alice --date 2026-12-25
+node bin/homehost.js stock verify --member alice --date 2026-12-25 \
+  --confirm --id EXP-2026-12-25-01 --result 命中 --attribution 个股事件
+
+# 5) 生成自然周周报（默认只打印；加 --save 落盘到 <member>/stock/reports/）
+node bin/homehost.js stock report --member alice --date 2026-12-25 --save
+```
+
+数据根目录默认 `./data`，可用 `--home <dir>` 或 `HOMEHOST_HOME` 指定；`HOMEHOST_OFFLINE=1` 让所有取数显式失败而不是偷偷联网。
+
+### 装进 DSH（插件薄壳）
+
+CLI 是核心，DSH 侧只装一层薄壳（注册 `homehost_stock` 工具，不写文件）：
+
+```bash
+npm pack --pack-destination ./dist                       # 出 tarball（file: 目录不会装依赖）
+dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
+```
+
+激活与踩坑记录见 [DSH 薄壳契约](docs/05-dsh-shell.md)。
+
+### 先看示例
+
+不用先记账也能看到成品长什么样：
+
+- 虚构标的的示例台账：`data/examples/demo/stock/ledger/2026-12-21.md` ~ `2026-12-24.md`（8 条预期，覆盖命中/部分命中/未命中/未回填四种状态，五类归因都用到了）
+- 由上面台账真实生成的脱敏示例周报：[`data/examples/demo/stock/reports/2026-12-21.md`](data/examples/demo/stock/reports/2026-12-21.md)（含概览、把握分校准、归因分布、逾期缺口，人工栏位留空）
+- 示例是**测试对象**而不是摆设：`test/examples.test.js` 会把它们拷进临时目录，走真实的 report 路径校验统计口径，并对 6 位真实代码做断言（示例标的必须是 `DEMO-*`）。
 
 ## 定位
 
@@ -37,26 +91,20 @@ DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型�
 6. **验证结果**：命中 / 部分命中 / 未命中，由次日公开行情数据回填草稿、人工确认；
 7. **归因标签（五选一）**：环境误判 / 板块节奏错 / 个股事件 / 执行纪律 / 纯随机噪声。
 
-## MVP 范围
+## 当前状态
 
-### 第 1 周：台账跑通
+平台内核与账本 MVP 已实装并有测试覆盖（`npm test`，37 项；CI 跑 Ubuntu + Windows 双平台）：
 
-- [ ] Markdown 台账格式：`data/<member>/stock/ledger/YYYY-MM-DD.md`（一天一文件，Git 留痕不可篡改预期原文）
-- [ ] 盘后记录流程：DSH skill 追问五要素是否齐全，缺字段不允许落盘
-- [ ] 次日回填流程：按收盘公开行情生成回填草稿，人工确认归因后落盘
-- [ ] 逾期缺口规则：未回填条目在周报中显性列出，不静默消失
-
-### 第 2 周：周报与校准
-
-- [ ] 周报脚本：本周命中率、按把握分（1–5）分桶命中率、按归因标签分布、逾期缺口清单
-- [ ] 纪律自检清单：是否计划外交易、是否按失效条件离场、是否追高（人工勾选）
-- [ ] 用连续 5 个交易日真实数据生成首份周报并开源可读的脱敏版
-
-### 可选加餐（MVP 通过后再做）
-
-- [ ] 一键导入 `dsh-stock-panel` 次日预期清单（单向导入，不反写其表结构）
-- [ ] 月报：按 setup 类型统计命中率与样本量
-- [ ] 定时任务：工作日盘后自动提醒未写账本（仅提醒，不自动生成判断）
+| 能力 | 状态 | 落点 |
+|---|---|---|
+| 成员 × 应用双层租户、PIN 哈希、会话令牌 | 已实现 | `src/members.js`、`src/tenant.js` |
+| 能力白名单（数据源/网络/命令）与上下文包最小化 + 审计 | 已实现 | `src/policy.js`、`src/context.js` |
+| Markdown 台账（五要素校验、拒绝无条件表述、每日 5 条、id 不可重写） | 已实现 | `src/apps/stock/ledger.js` |
+| 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |
+| 自然周周报（概览/把握分校准/归因分布/逾期缺口/纪律自检） | 已实现 | `src/apps/stock/report.js` |
+| DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
+| 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
+| 执行台导入、月报、盘后提醒、Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 2–3 |
 
 ## 明确不做（红线）
 
@@ -69,7 +117,8 @@ DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型�
 
 ## 数据口径
 
-- 验证只用收盘后公开行情（免费源封装在回填脚本，如 akshare 口径），并在周报标注来源、复权方式、报价时间。
+- 验证只用收盘后公开行情：当前实现取腾讯 `fqkline` 日 K，个股前复权（qfq），指数不复权。
+- 交易日历不本地维护节假日表，直接用 `sh000001` 指数实际返回的 bar；接口挂了就标「无法判定逾期」，不做推定。
 - 取数失败一律标「未验证」并给原因，不脑补、不兜底造数。
 - 台账原文（预期）一旦落盘不允许改写，只能追加回填；Git diff 即审计链。
 
@@ -85,7 +134,9 @@ DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型�
 - [MVP 规格说明](docs/01-mvp-spec.md)
 - [路线图](docs/02-roadmap.md)
 - [数据模型草案](docs/03-data-model.md)
-- [平台架构](docs/04-platform-architecture.md)
+- [平台架构](docs/04-platform-architecture.md)（双层租户、成员身份、上下文最小化、能力白名单、跨平台规则）
+- [DSH 薄壳契约](docs/05-dsh-shell.md)（bundle 安装、工具注册、踩坑记录）
+- 示例：[虚构台账](data/examples/demo/stock/ledger/2026-12-21.md) 与 [脱敏示例周报](data/examples/demo/stock/reports/2026-12-21.md)
 
 ## License
 

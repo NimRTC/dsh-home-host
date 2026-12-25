@@ -1,0 +1,14 @@
+{
+  "app": "stock",
+  "schemaVersion": 1,
+  "capabilities": {
+    "dataSources": ["tencent", "eastmoney", "akshare"],
+    "network": ["public-quotes"],
+    "commands": ["record", "verify", "report"]
+  },
+  "contextProviders": {
+    "record": ["draft"],
+    "verify": ["statement", "invalidation", "check"],
+    "report": ["stats"]
+  }
+}
