@@ -1,13 +1,24 @@
 # 路线图
 
+平台骨架与账本业务的边界见 [04-platform-architecture.md](04-platform-architecture.md)：成员×应用双层租户、OS 无关成员身份是起点即有的设计（非远期扩展），DSH 插件薄壳 + 本地 CLI 核心是唯一运行形态。
+
 ## 阶段 0：真实使用验证（第 1–2 周）
 
+### 前置：CLI 骨架定版
+
+- [ ] 成员管理（注册表、PIN 哈希、会话）与租户命名空间策略、`tenant.json` 清单校验
+- [ ] 能力白名单校验与上下文包构建/审计流水
+- [ ] 骨架测试：双成员双应用隔离、路径穿越拒绝、上下文包不含未声明字段与密钥（临时目录、`node:test`）
+- [ ] CLI 命令面定版：`homehost member …`、`homehost app …`、`homehost stock record|verify|report`（骨架阶段 `stock` 仅注册 manifest 占位）
+
+骨架测试全绿后才进入下述账本流程；骨架验收即多成员隔离验收，不是「以后再补」。
+
 - [ ] 定版台账模板与归因 taxonomy（五选一）
-- [ ] 盘后记录 skill 与次日回填 skill（DSH 插件形态）
-- [ ] 周报生成脚本
+- [ ] 盘后记录 skill 与次日回填 skill（DSH 插件薄壳追问/编排，CLI 落盘与回填）
+- [ ] 周报生成脚本（`homehost stock report`）
 - [ ] 连续 5 个交易日真实填写（本人 dogfood）
 
-**出口条件**：第 1 周新版标准全部满足（见 01-mvp-spec.md 验收标准）。
+**出口条件**：第 1 周新版标准全部满足（见 01-mvp-spec.md 验收标准），含平台隔离项。
 
 ## 阶段 1：开源首发（第 3–4 周）
 

@@ -1,0 +1,47 @@
+# ============================================================
+# dsh-home-host 运行时数据与密钥（绝不入库）
+# 数据根默认 ./data，含 members.json / sessions.json / audit/ / <member>/<app>/
+# 用 /data/* 只忽略 data 下一层，便于将来保留脱敏示例 data/examples/
+# ============================================================
+/data/*
+!/data/examples/
+
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+coverage/
+.nyc_output/
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tmp
+*.temp
+.tmp/
+
+# 缓存
+.cache/
+.eslintcache
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器
+*.swp
+*.swo
+*~

@@ -1,18 +1,32 @@
 ﻿{
-    "publishConfig":  {
-                          "access":  "public"
-                      },
-    "description":  "DSH home AI host: tenant-isolated apps with data at home; first app is the stock review ledger (post-close expectations, next-day verification, confidence calibration).",
-    "homepage":  "https://github.com/NimRTC/dsh-home-host",
-    "version":  "0.0.0",
-    "bugs":  {
-                 "url":  "https://github.com/NimRTC/dsh-home-host/issues"
-             },
-    "name":  "dsh-home-host",
-    "main":  "index.js",
-    "repository":  {
-                       "type":  "git",
-                       "url":  "git+https://github.com/NimRTC/dsh-home-host.git"
-                   },
-    "license":  "MIT"
+  "name": "dsh-home-host",
+  "version": "0.0.0",
+  "description": "DSH home AI host: member x app tenant-isolated apps with data at home; first tenant app is the stock review ledger (post-close expectations, next-day verification, confidence calibration).",
+  "main": "index.js",
+  "bin": {
+    "homehost": "bin/homehost.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "dsh",
+    "home-host",
+    "stock-ledger"
+  ],
+  "homepage": "https://github.com/NimRTC/dsh-home-host",
+  "bugs": {
+    "url": "https://github.com/NimRTC/dsh-home-host/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NimRTC/dsh-home-host.git"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  }
 }

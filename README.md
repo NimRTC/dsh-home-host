@@ -1,10 +1,21 @@
 # dsh-home-host
 
-DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型只处理本次任务上下文、应用按租户隔离。首个应用为股票复盘账本：盘后写下可证伪的预期，次日回填是否命中，按把握分做校准统计，让复盘可验证、成体系。
+DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型只处理本次任务上下文、应用按「成员 × 应用」双层租户隔离。首个租户应用为股票复盘账本：盘后写下可证伪的预期，次日回填是否命中，按把握分做校准统计，让复盘可验证、成体系。
 
 > 原项目名 `dsh-stock-fupan`，2026 年改为中性平台名 `dsh-home-host`；股票复盘入口为 `homehost stock record|verify|report`。
 
 > 不荐股、不预测涨跌、不给买卖点、不代下单。本项目是个人复盘记录与统计工具，不构成任何投资建议。
+
+## 平台
+
+家庭主机运行形态为 **DSH 插件薄壳 + 本地 `homehost` CLI 核心**（无独立常驻服务）：
+
+- 插件薄壳负责对话追问、草稿确认与编排，永不替用户写预期结论；
+- CLI 核心负责成员会话、租户策略校验、上下文包构建、落盘、取数回填与统计；
+- 远程大模型只接收 CLI 按任务构建的最小上下文包，不直连文件系统、不跨租户检索；
+- 成员身份是与操作系统无关的内部档案（本地 PIN/会话），兼容 Windows 与未来 Linux。
+
+完整设计（双层租户、成员身份、上下文最小化、能力白名单、跨平台规则、应用接入契约）见 [平台架构](docs/04-platform-architecture.md)。股票账本是首个租户应用，其数据位于 `data/<member>/stock/`。
 
 ## 定位
 
@@ -30,7 +41,7 @@ DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型�
 
 ### 第 1 周：台账跑通
 
-- [ ] Markdown 台账格式：`ledger/YYYY-MM-DD.md`（一天一文件，Git 留痕不可篡改预期原文）
+- [ ] Markdown 台账格式：`data/<member>/stock/ledger/YYYY-MM-DD.md`（一天一文件，Git 留痕不可篡改预期原文）
 - [ ] 盘后记录流程：DSH skill 追问五要素是否齐全，缺字段不允许落盘
 - [ ] 次日回填流程：按收盘公开行情生成回填草稿，人工确认归因后落盘
 - [ ] 逾期缺口规则：未回填条目在周报中显性列出，不静默消失
@@ -74,6 +85,7 @@ DeepSeek Harness (DSH) 家庭 AI 主机：数据落盘在家、远程大模型�
 - [MVP 规格说明](docs/01-mvp-spec.md)
 - [路线图](docs/02-roadmap.md)
 - [数据模型草案](docs/03-data-model.md)
+- [平台架构](docs/04-platform-architecture.md)
 
 ## License
 
