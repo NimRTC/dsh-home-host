@@ -26,7 +26,7 @@ function tmpHome(t) {
   return home;
 }
 
-/** 老版本 tenant.json：没有 month 命令，也没有 month 的上下文声明。 */
+/** 老版本 tenant.json：阶段 2 的两条命令（month / import）都还没有。 */
 function legacyManifest() {
   const m = JSON.parse(JSON.stringify(stockApp.manifest));
   m.capabilities.commands = ['record', 'verify', 'report'];
@@ -63,7 +63,7 @@ test('legacy tenant without month is refused until app upgrade --confirm', async
   const dry = JSON.parse((await run(['app', 'upgrade', 'stock', ...base])).output);
   assert.equal(dry.changed, true);
   assert.equal(dry.applied, false);
-  assert.deepEqual(dry.added.commands, ['month']);
+  assert.deepEqual(dry.added.commands, ['month', 'import']);
   assert.deepEqual(dry.added.contextTasks, ['month']);
   // 干跑不落盘
   await assert.rejects(() => run(['stock', 'month', ...base]), /capability denied/);

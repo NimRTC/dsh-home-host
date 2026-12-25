@@ -36,7 +36,7 @@ const RESULT_SCHEMA = {
  * @returns {string[]} homehost 的子命令与开关。
  */
 export function buildArgv(args) {
-  const { command, member, date, id, draft, save } = args;
+  const { command, member, date, id, draft, save, from, resolve, confirm } = args;
   const argv = ['stock', command, '--member', member];
 
   if (command === 'record') {
@@ -55,6 +55,19 @@ export function buildArgv(args) {
   if (command === 'report' && save === true) argv.push('--save');
   if (command === 'month' && date !== undefined) argv.push('--date', date);
   if (command === 'month' && save === true) argv.push('--save');
+
+  if (command === 'import') {
+    if (from === undefined) {
+      throw new Error(
+        'import 缺 from：需要面板导出的文件路径（ReviewSnapshot JSON，或按约定列写的 CSV/截图识别结果）。' +
+          '先干跑看清哪些条目缺把握分或条件句，再决定是否 --confirm。',
+      );
+    }
+    argv.push('--from', from);
+    if (resolve !== undefined) argv.push('--resolve', resolve);
+    if (date !== undefined) argv.push('--date', date);
+    if (confirm === true) argv.push('--confirm');
+  }
 
   return argv;
 }
@@ -101,20 +114,22 @@ export async function apply(ctx) {
       name: 'homehost_stock',
       description:
         'Run the local stock-review ledger (homehost CLI) for the logged-in member: record a post-close ' +
-        'expectation, build a next-day verification draft, render the natural-week report, or render the ' +
-        'natural-month report by setup type. The CLI owns all writes and owns identity: it acts as the ' +
+        'expectation, build a next-day verification draft, render the natural-week report, render the ' +
+        'natural-month report by setup type, or dry-run/confirm a one-way import of the dsh-stock-panel ' +
+        'next-day expectation list. The CLI owns all writes and owns identity: it acts as the ' +
         'machine login session and rejects the call when `member` does not match it, so this tool can never ' +
         'switch members. It never passes --confirm, because choosing the result and attribution is a human ' +
         'decision that must not be automated.',
       parameters: {
         command: {
           type: 'string',
-          enum: ['record', 'verify', 'report', 'month'],
+          enum: ['record', 'verify', 'report', 'month', 'import'],
           required: true,
           description:
             'record = write today\'s expectation; verify = build the backfill draft for one entry (no --confirm); ' +
             'report = render the natural-week report (Mon–Sun); month = render the natural-month report with ' +
-            'per-setup hit rates.',
+            'per-setup hit rates; import = dry-run a one-way import from dsh-stock-panel (no --confirm, so ' +
+            'nothing is written; the user confirms with the CLI).',
         },
         member: {
           type: 'string',
@@ -148,6 +163,21 @@ export async function apply(ctx) {
           description:
             'report/month only. Write the rendered report next to the ledger (reports/<monday>.md or ' +
             'reports/month-YYYY-MM.md) instead of only printing it.',
+        },
+        from: {
+          type: 'string',
+          description:
+            'import only. Path to the panel export: dsh-stock-panel writes a ReviewSnapshot JSON ' +
+            '(localStorage `dsh-stock-panel:review:v2`, or the DSH storage domain `stock-panel`). ' +
+            'A CSV with target/expectation/invalidation/confidence/verifyAt columns, or the rows you read out of ' +
+            'a screenshot, also work. The panel has no 把握分, so those rows stay blocked until a human supplies it.',
+        },
+        resolve: {
+          type: 'string',
+          description:
+            'import only. Path to a JSON object {"<source id or #index>": {confidence, expectation, ' +
+            'invalidation, setup, verifyAt}} carrying the human judgement for blocked rows. When the source is a ' +
+            'screenshot, write the rows you read into this shape — never invent confidence or type labels.',
         },
       },
       output: {

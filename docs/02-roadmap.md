@@ -30,7 +30,11 @@
 
 ## 阶段 2：生态互补（第 5–8 周）
 
-- [ ] 导入 `dsh-stock-panel` 次日预期清单（单向）
+- [x] 导入 `dsh-stock-panel` 次日预期清单（单向，`homehost stock import`）：
+      对方实际产物是 `ReviewSnapshot` JSON（localStorage `dsh-stock-panel:review:v2` / DSH 存储域
+      `stock-panel`），CSV 与截图作兜底；面板没有把握分、`scenario` 也不是条件句，因此导入默认干跑、
+      缺项进 `blocked`，人工用 resolve 文件补齐后才 `--confirm`；导入条目多一行 `- 来源: dsh-stock-panel`，
+      当日上限仍为 5 条（超限整批拒绝，不写半批）
 - [x] 月报：按 setup 类型（人工标签）统计命中率与样本量，把握分校准曲线（`homehost stock month`；
       五类标签 趋势跟随 / 事件驱动 / 超跌反弹 / 板块轮动 / 逆势防守，老条目计入「未标注」；
       新增命令走 `homehost app upgrade` 显式加白，不自动放宽租户能力）

@@ -5,6 +5,7 @@ const policy = require('../../policy');
 const ledger = require('./ledger');
 const quotes = require('./quotes');
 const weeklyReport = require('./report');
+const importer = require('./importer');
 const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP } = require('./taxonomy');
 
 const APP = 'stock';
@@ -17,7 +18,7 @@ const manifest = {
     // that the app stays inside this list; picking a provider is an app detail.
     dataSources: ['tencent', 'eastmoney', 'akshare'],
     network: ['public-quotes'],
-    commands: ['record', 'verify', 'report', 'month'],
+    commands: ['record', 'verify', 'report', 'month', 'import'],
   },
   contextProviders: {
     record: ['draft'],
@@ -256,8 +257,25 @@ async function month({ home, member, tenant, flags = {}, deps = {} }) {
   });
 }
 
-function draftFromFlags(flags) {
-  if (flags.draft) {
+/**
+ * 阶段 2：从 dsh-stock-panel 单向导入次日预期清单。
+ * 默认干跑（只读外部文件、不动台账）；--confirm 才落盘，且条目带「来源」行。
+ */
+async function importList({ home, member, flags = {} }) {
+  const date = flags.date ? assertDate(String(flags.date), 'date') : null;
+  if (!flags.from || flags.from === true) throw new Error('--from 需要面板导出文件路径（ReviewSnapshot JSON / CSV）');
+  const result = importer.buildImport({
+    home,
+    member,
+    date,
+    from: String(flags.from),
+    resolve: flags.resolve && flags.resolve !== true ? String(flags.resolve) : null,
+    confirm: flags.confirm === true || flags.confirm === 'true',
+  });
+  return { app: APP, command: 'import', ...result };
+}
+
+function draftFromFlags(flags) {  if (flags.draft) {
     if (flags.draft === true) throw new Error('--draft 需要一个 JSON 字符串');
     try {
       return JSON.parse(String(flags.draft));
@@ -290,12 +308,13 @@ async function run(ctx) {
   if (command === 'verify') return verify(ctx);
   if (command === 'report') return report(ctx);
   if (command === 'month') return month(ctx);
+  if (command === 'import') return importList({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
   return runPlaceholder({ command });
 }
 
 module.exports = {
   manifest,
-  commands: ['record', 'verify', 'report', 'month'],
+  commands: ['record', 'verify', 'report', 'month', 'import'],
   results: RESULTS,
   attributions: ATTRIBUTIONS,
   setups: SETUPS,
@@ -305,6 +324,7 @@ module.exports = {
   verify,
   report,
   month,
+  importList,
   normalizeDraft,
   checkExpectation,
   ledgerFile: ledger.ledgerPath,

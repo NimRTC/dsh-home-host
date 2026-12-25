@@ -50,7 +50,14 @@ node bin/homehost.js stock verify --date 2026-12-25 \
 # 5) 生成自然周周报 / 自然月月报（默认只打印；加 --save 落盘到 <member>/stock/reports/）
 node bin/homehost.js stock report --date 2026-12-25 --save
 node bin/homehost.js stock month  --date 2026-12-25 --save
+
+# 6) 导入 dsh-stock-panel 的次日预期清单（单向；默认干跑，不写台账）
+node bin/homehost.js stock import --from D:\panel\snapshot.json
+node bin/homehost.js stock import --from D:\panel\snapshot.json --resolve D:\panel\resolve.json
+node bin/homehost.js stock import --from D:\panel\snapshot.json --resolve D:\panel\resolve.json --confirm
 ```
+
+导入为什么默认干跑：`dsh-stock-panel` 的清单里**没有把握分**，`scenario` 也是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行 `- 来源: dsh-stock-panel`，预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
 
 `--setup` 是可选的打法标签，五类固定：`趋势跟随` / `事件驱动` / `超跌反弹` / `板块轮动` / `逆势防守`；不写记「未标注」。它只用于月报分组，写非法值会被拒绝（防止自由文本把统计切碎）。
 
@@ -108,7 +115,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 
 ## 当前状态
 
-平台内核、账本 MVP 与月报已实装并有测试覆盖（`npm test`，47 项；CI 跑 Ubuntu + Windows 双平台）：
+平台内核、账本 MVP、月报与面板导入已实装并有测试覆盖（`npm test`，54 项；CI 跑 Ubuntu + Windows 双平台）：
 
 | 能力 | 状态 | 落点 |
 |---|---|---|
@@ -121,9 +128,10 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |
 | 自然周周报（概览/把握分校准/归因分布/逾期缺口/纪律自检） | 已实现 | `src/apps/stock/report.js` |
 | 自然月月报（按 setup 类型统计命中率与样本量、把握分校准、逾期缺口） | 已实现 | `src/apps/stock/report.js`、`.dsh/skills/stock-monthly-report` |
+| 面板清单导入（`ReviewSnapshot` JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；条目带 `- 来源:` 行，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
-| 执行台导入、盘后提醒、Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 2–3 |
+| 工作日盘后提醒、Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 2–3 |
 
 ## 明确不做（红线）
 
