@@ -1,0 +1,165 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { resolveMemberPath } = require('../../tenant');
+const { writeAtomic } = require('../../util');
+
+const APP = 'stock';
+const ENTRY_LIMIT = 5;
+
+const PLACEHOLDER_RESULT = '（回填）';
+const PLACEHOLDER_ATTR = '（回填单选）';
+const PLACEHOLDER_NOTE = '（回填追加，不改上文）';
+
+const ENTRY_ID_RE = /^EXP-\d{4}-\d{2}-\d{2}-\d{2}$/;
+
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+function ledgerPath(home, member, date) {
+  return resolveMemberPath(home, member, APP, 'ledger', `${date}.md`);
+}
+
+function readLedger(home, member, date) {
+  const file = ledgerPath(home, member, date);
+  if (!fs.existsSync(file)) return { file, text: '', lines: [] };
+  const text = fs.readFileSync(file, 'utf8');
+  return { file, text, lines: text.split(/\r?\n/) };
+}
+
+function countEntries(text) {
+  return (text.match(/^### EXP-/gm) || []).length;
+}
+
+/** Split the ledger into entries: header line + its field lines. */
+function parseEntries(lines) {
+  const entries = [];
+  let cur = null;
+  lines.forEach((line, i) => {
+    if (line.startsWith('### EXP-')) {
+      cur = { id: line.slice(4).trim(), head: i, body: [] };
+      entries.push(cur);
+    } else if (cur) {
+      cur.body.push({ i, line });
+    }
+  });
+  return entries;
+}
+
+function fieldIndex(entry, prefix) {
+  return entry.body.find((b) => b.line.startsWith(prefix)) || null;
+}
+
+function readField(entry, prefix) {
+  const hit = fieldIndex(entry, prefix);
+  return hit ? hit.line.slice(prefix.length).trim() : null;
+}
+
+function findEntry(lines, id) {
+  return parseEntries(lines).find((e) => e.id === id) || null;
+}
+
+function pendingEntries(lines) {
+  return parseEntries(lines).filter((e) => {
+    const result = readField(e, '- 验证结果:');
+    return result !== null && result.includes(PLACEHOLDER_RESULT);
+  });
+}
+
+function renderEntry(entry) {
+  return [
+    `### ${entry.id}`,
+    `- 标的: ${entry.target}`,
+    `- 预期: ${entry.expectation}`,
+    `- 失效条件: ${entry.invalidation}`,
+    `- 把握分: ${entry.confidence}/5`,
+    `- 验证时点: ${entry.verifyAt}`,
+    `- 验证结果: ${PLACEHOLDER_RESULT}`,
+    `- 归因: ${PLACEHOLDER_ATTR}`,
+    `- 备注: ${PLACEHOLDER_NOTE}`,
+    '',
+    '',
+  ].join('\n');
+}
+
+/**
+ * Append one expected entry. The expectation block is frozen once written:
+ * an id can be created exactly once, and the daily cap is 5.
+ */
+function appendEntry({ home, member, date, entry }) {
+  const { file, text } = readLedger(home, member, date);
+  const count = countEntries(text);
+  if (count >= ENTRY_LIMIT) {
+    throw new Error(`当日台账已达上限 ${ENTRY_LIMIT} 条：请合并或取舍后再记（${date}.md）`);
+  }
+
+  const id = entry.id ? String(entry.id) : `EXP-${date}-${pad(count + 1)}`;
+  if (!ENTRY_ID_RE.test(id)) throw new Error(`invalid entry id "${id}": expected EXP-YYYY-MM-DD-NN`);
+  if (!id.startsWith(`EXP-${date}-`)) throw new Error(`entry id "${id}" does not match record date ${date}`);
+  if (text.includes(`### ${id}`)) throw new Error(`duplicate entry id "${id}"：预期区落盘后不可改写`);
+
+  const header = `# 复盘台账 ${date}\n\n`
+    + '> 预期区落盘即冻结，不可改写；回填只追加「验证结果 / 归因 / 备注」。\n\n';
+  const body = (text ? '\n' : header) + renderEntry({ ...entry, id });
+
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, body, 'utf8');
+
+  return {
+    id,
+    count: count + 1,
+    remaining: ENTRY_LIMIT - (count + 1),
+    file: path.relative(home, file).split(path.sep).join('/'),
+  };
+}
+
+/**
+ * F3 backfill: rewrite ONLY the three backfill lines of one entry.
+ * The expectation block is byte-identical before and after; a second
+ * backfill of the same entry is refused.
+ */
+function fillVerify({ home, member, date, id, result, attribution, note }) {
+  const { file, lines, text } = readLedger(home, member, date);
+  if (!text) throw new Error(`ledger not found: ${date}.md`);
+  const entry = findEntry(lines, id);
+  if (!entry) throw new Error(`entry "${id}" not found in ${date}.md`);
+
+  const resIdx = fieldIndex(entry, '- 验证结果:');
+  const attrIdx = fieldIndex(entry, '- 归因:');
+  const noteIdx = fieldIndex(entry, '- 备注:');
+  if (!resIdx || !attrIdx || !noteIdx) throw new Error(`entry "${id}" is missing backfill fields`);
+
+  const before = readField(entry, '- 验证结果:');
+  if (!before.includes(PLACEHOLDER_RESULT)) {
+    throw new Error(`entry "${id}" 已回填（${before}）：结果与预期区均不可改写`);
+  }
+
+  lines[resIdx.i] = `- 验证结果: ${result}`;
+  lines[attrIdx.i] = `- 归因: ${attribution || '-'}`;
+  lines[noteIdx.i] = `- 备注: ${note || '（无）'}`;
+  writeAtomic(file, lines.join('\n'));
+
+  return {
+    id,
+    date,
+    result,
+    attribution: attribution || null,
+    file: path.relative(home, file).split(path.sep).join('/'),
+  };
+}
+
+module.exports = {
+  APP,
+  ENTRY_LIMIT,
+  ledgerPath,
+  readLedger,
+  parseEntries,
+  findEntry,
+  pendingEntries,
+  countEntries,
+  appendEntry,
+  fillVerify,
+  renderEntry,
+};

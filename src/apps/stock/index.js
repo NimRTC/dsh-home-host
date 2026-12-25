@@ -1,0 +1,278 @@
+'use strict';
+
+const context = require('../../context');
+const policy = require('../../policy');
+const ledger = require('./ledger');
+const quotes = require('./quotes');
+
+const APP = 'stock';
+
+const manifest = {
+  app: APP,
+  schemaVersion: 1,
+  capabilities: {
+    // Provider whitelist, not a single implementation. The kernel only checks
+    // that the app stays inside this list; picking a provider is an app detail.
+    dataSources: ['tencent', 'eastmoney', 'akshare'],
+    network: ['public-quotes'],
+    commands: ['record', 'verify', 'report'],
+  },
+  contextProviders: {
+    record: ['draft'],
+    verify: ['statement', 'invalidation', 'check'],
+    report: ['stats'],
+  },
+};
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const CONDITION_RE = /(若|如果|一旦|假如|倘若|除非|当)/;
+const CONSEQUENT_RE = /(则|就|即可|才算|才可|可看|便可)/;
+const UNCONDITIONAL_RE = /(看好|看空|有望|必涨|必跌|稳赚|肯定涨|肯定跌)/;
+
+const RESULTS = ['命中', '部分命中', '未命中', '未验证'];
+const ATTRIBUTIONS = ['环境误判', '板块节奏错', '个股事件', '执行纪律', '纯随机噪声'];
+const MA5_RE = /MA\s*5|5\s*日均?线/i;
+
+function pad(n) {
+  return String(n).padStart(2, '0');
+}
+
+function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function assertDate(value, kind) {
+  if (typeof value !== 'string' || !DATE_RE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+    throw new Error(`invalid ${kind} "${value}": expected YYYY-MM-DD`);
+  }
+  return value;
+}
+
+function str(value, name) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error(`missing required field "${name}"`);
+  return value.trim();
+}
+
+function checkExpectation(text) {
+  const bad = text.match(UNCONDITIONAL_RE);
+  if (bad) throw new Error(`预期含无条件表述「${bad[0]}」：请改写成「若…则…」的可证伪条件句`);
+  if (!CONDITION_RE.test(text)) throw new Error('预期必须是条件句：缺少条件词（若 / 如果 / 一旦 / 当 …）');
+  if (!CONSEQUENT_RE.test(text)) throw new Error('预期必须是条件句：缺少结论词（则 / 就 / 才 …）');
+}
+
+/** Validate the five elements. Refuses to produce a partial entry. */
+function normalizeDraft(input = {}, { date }) {
+  const target = str(input.target, 'target');
+  const expectation = str(input.expectation, 'expectation');
+  const invalidation = str(input.invalidation, 'invalidation');
+  if (input.confidence === undefined || input.confidence === null || input.confidence === '') {
+    throw new Error('missing required field "confidence"');
+  }
+  const confidence = Number(input.confidence);
+  if (!Number.isInteger(confidence) || confidence < 1 || confidence > 5) {
+    throw new Error(`把握分必须是 1–5 的整数，收到「${input.confidence}」`);
+  }
+  const verifyAt = str(input.verifyAt, 'verifyAt');
+  const found = verifyAt.match(/\d{4}-\d{2}-\d{2}/);
+  if (!found) throw new Error(`invalid verifyAt "${verifyAt}": 需含 YYYY-MM-DD`);
+  assertDate(found[0], 'verifyAt');
+  if (found[0] < date) throw new Error(`verifyAt ${found[0]} 早于记录日 ${date}`);
+  checkExpectation(expectation);
+  return { target, expectation, invalidation, confidence, verifyAt };
+}
+
+/** F1: append one entry to data/<member>/stock/ledger/YYYY-MM-DD.md. */
+function record({ home, member, draft = {}, date = localDate(), now = new Date() }) {
+  assertDate(date, 'date');
+  const entry = normalizeDraft(draft, { date });
+  const res = ledger.appendEntry({
+    home, member, date,
+    entry: { ...entry, id: draft.id ? String(draft.id) : undefined },
+  });
+  return {
+    app: APP,
+    command: 'record',
+    status: 'recorded',
+    id: res.id,
+    date,
+    file: res.file,
+    entries: res.count,
+    remaining: res.remaining,
+    recordedAt: now.toISOString(),
+  };
+}
+
+/**
+ * F3: build the backfill draft for one entry (objective data only), or
+ * confirm a human decision and append it.
+ * The model never writes here: it receives `context` and may only propose.
+ */
+async function verify({ home, member, tenant, flags = {}, deps = {} }) {
+  const date = flags.date ? assertDate(String(flags.date), 'date') : localDate();
+  const confirm = flags.confirm === true || flags.confirm === 'true';
+
+  if (confirm) {
+    const id = str(flags.id, 'id');
+    const result = str(flags.result, 'result');
+    if (!RESULTS.includes(result)) throw new Error(`result 必须是 ${RESULTS.join(' / ')}`);
+    const attribution = flags.attribution ? String(flags.attribution) : null;
+    if (attribution && !ATTRIBUTIONS.includes(attribution)) {
+      throw new Error(`归因必须是 ${ATTRIBUTIONS.join(' / ')}（单选），收到「${attribution}」`);
+    }
+    if (!attribution && result !== '未验证') {
+      throw new Error(`回填需单选归因：${ATTRIBUTIONS.join(' / ')}`);
+    }
+    const filled = ledger.fillVerify({
+      home, member, date, id, result, attribution,
+      note: flags.note ? String(flags.note) : null,
+    });
+    return { app: APP, command: 'verify', status: 'verified', ...filled };
+  }
+
+  const { lines, text } = ledger.readLedger(home, member, date);
+  if (!text) throw new Error(`ledger not found for ${date}: 先 record 再 verify`);
+
+  let entry;
+  if (flags.id) {
+    entry = ledger.findEntry(lines, String(flags.id));
+    if (!entry) throw new Error(`entry "${flags.id}" not found in ${date}.md`);
+  } else {
+    const pending = ledger.pendingEntries(lines);
+    if (pending.length === 0) {
+      return { app: APP, command: 'verify', status: 'nothing-pending', date };
+    }
+    entry = pending[0];
+  }
+
+  const fieldText = (prefix) => {
+    const hit = entry.body.find((b) => b.line.startsWith(prefix));
+    return hit ? hit.line.slice(prefix.length).trim() : null;
+  };
+  const target = fieldText('- 标的:');
+  const expectation = fieldText('- 预期:');
+  const invalidation = fieldText('- 失效条件:');
+  const verifyAt = fieldText('- 验证时点:');
+  const verifyDate = (String(verifyAt).match(/\d{4}-\d{2}-\d{2}/) || [])[0] || null;
+
+  const code = quotes.extractCode(target);
+  let check = null;
+  let reason = null;
+
+  if (!code) {
+    reason = '目标无可识别 6 位代码（板块类预期需人工判定）';
+  } else if (!verifyDate) {
+    reason = `验证时点无可识别日期：「${verifyAt}」`;
+  } else {
+    try {
+      policy.assertDataSource(tenant, 'tencent');
+      policy.assertNetwork(tenant, 'public-quotes');
+      const series = await quotes.fetchDaily(code, { fetchImpl: deps.fetchImpl });
+      const ind = quotes.indicatorsAt(series, verifyDate);
+      if (!ind) {
+        reason = `数据源无 ${verifyDate} 收盘数据（非交易日或尚未收盘）`;
+      } else {
+        check = { ...ind, provider: series.provider, adjust: series.adjust };
+      }
+    } catch (err) {
+      reason = `取数失败（tencent）：${err.message}`;
+    }
+  }
+
+  // Only the declared fields go out; secrets and the rest of the ledger never do.
+  const packet = context.buildContextPacket(tenant, {
+    home, member, app: APP, task: 'verify', model: 'dsh-shell',
+    fields: { statement: expectation, invalidation, check },
+  });
+
+  let suggested;
+  if (!check) {
+    suggested = { result: '未验证', basis: reason, attributionCandidates: [] };
+  } else if (check.breakdownMa5 === true && MA5_RE.test(String(invalidation))) {
+    suggested = {
+      result: '未命中',
+      basis: `失效条件含 MA5，收盘 ${check.close} < MA5 ${check.ma5}`,
+      attributionCandidates: ATTRIBUTIONS,
+    };
+  } else if (check.aboveMa5 === true && MA5_RE.test(String(expectation))) {
+    suggested = {
+      result: '命中',
+      basis: `预期含站上 MA5，收盘 ${check.close} > MA5 ${check.ma5}`,
+      attributionCandidates: ATTRIBUTIONS,
+    };
+  } else {
+    suggested = {
+      result: null,
+      basis: '条件涉及板块同步度或其他指标，需人工判断（候选仅供参考）',
+      attributionCandidates: ATTRIBUTIONS,
+    };
+  }
+
+  return {
+    app: APP,
+    command: 'verify',
+    status: 'draft',
+    id: entry.id,
+    recordDate: date,
+    verifyDate,
+    target,
+    code,
+    check,
+    reason,
+    suggested,
+    context: packet,
+    note: '候选仅供参考；结果与归因须由人 --confirm 单选落盘',
+  };
+}
+
+async function runPlaceholder({ command }) {
+  return { app: APP, command, status: 'skeleton-placeholder' };
+}
+
+function draftFromFlags(flags) {
+  if (flags.draft) {
+    if (flags.draft === true) throw new Error('--draft 需要一个 JSON 字符串');
+    try {
+      return JSON.parse(String(flags.draft));
+    } catch (err) {
+      throw new Error(`--draft 不是合法 JSON: ${err.message}`);
+    }
+  }
+  return {
+    id: typeof flags.id === 'string' ? flags.id : undefined,
+    target: flags.target,
+    expectation: flags.expectation,
+    invalidation: flags.invalidation,
+    confidence: flags.confidence,
+    verifyAt: flags['verify-at'] !== undefined ? flags['verify-at'] : flags.verifyAt,
+  };
+}
+
+async function run(ctx) {
+  const { command } = ctx;
+  if (command === 'record') {
+    const date = ctx.flags.date ? String(ctx.flags.date) : localDate();
+    return record({
+      home: ctx.home,
+      member: ctx.member,
+      draft: draftFromFlags(ctx.flags || {}),
+      date,
+    });
+  }
+  if (command === 'verify') return verify(ctx);
+  return runPlaceholder({ command });
+}
+
+module.exports = {
+  manifest,
+  commands: ['record', 'verify', 'report'],
+  results: RESULTS,
+  attributions: ATTRIBUTIONS,
+  run,
+  runPlaceholder,
+  record,
+  verify,
+  normalizeDraft,
+  checkExpectation,
+  ledgerFile: ledger.ledgerPath,
+  localDate,
+};

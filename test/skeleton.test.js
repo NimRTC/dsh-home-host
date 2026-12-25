@@ -143,9 +143,15 @@ test('CLI end-to-end: member add/login, app init, stock placeholder', async (t) 
   assert.equal(init.app, 'stock');
   assert.equal(init.manifest.app, 'stock');
 
-  const stockRes = await run(['stock', 'verify', '--token', session.token, ...base]);
+  const stockRes = await run(['stock', 'report', '--token', session.token, ...base]);
   const stockOut = JSON.parse(stockRes.output);
-  assert.deepEqual(stockOut, { app: 'stock', command: 'verify', status: 'skeleton-placeholder' });
+  assert.deepEqual(stockOut, { app: 'stock', command: 'report', status: 'skeleton-placeholder' });
+
+  // verify has been implemented since P2: it refuses to run without a ledger
+  await assert.rejects(
+    () => run(['stock', 'verify', '--token', session.token, ...base]),
+    /ledger not found/
+  );
 
   await assert.rejects(
     () => run(['stock', 'verify', '--member', 'bob', ...base]),

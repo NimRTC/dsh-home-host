@@ -114,5 +114,8 @@ CLI 按应用声明的字段清单构建上下文包，规则：
   `report` → 统计结果（不含预期原文全文）。
 
 账本业务在 CLI 骨架之上按 [02-roadmap.md](02-roadmap.md) 阶段 0 分竖切推进，不回改本架构。
-当前进度：`record` 已实现（五要素校验、无条件表述拒绝、每日上限 5 条、预期区不可改写、
-落盘 `data/<member>/stock/ledger/YYYY-MM-DD.md`）；`verify` / `report` 仍为占位。
+当前进度：`record` 与 `verify` 已实现。`record` 校验五要素、拒绝无条件表述、每日上限 5 条、
+预期区不可改写，落盘 `data/<member>/stock/ledger/YYYY-MM-DD.md`；`verify` 用 tencent 日K
+（前复权 `qfq`）生成回填草稿（客观指标 + 候选结果），`--confirm` 后由人单选五类归因落盘，
+只改写「验证结果 / 归因 / 备注」三行。交易日历不在本地维护：某日是不是交易日，以数据源
+实际返回的 bar 为准；无代码、无当日 bar、取数失败一律标 `未验证`，不做估算。`report` 仍为占位。

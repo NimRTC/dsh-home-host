@@ -158,7 +158,7 @@ test('CLI: stock record end-to-end through the tenant layer', async (t) => {
     '--confidence', '3', '--verify-at', '2026-12-27', ...base,
   ]), /无条件表述/);
 
-  // verify/report are still placeholders in P1
-  const verify = JSON.parse((await run(['stock', 'verify', '--member', 'alice', ...base])).output);
-  assert.deepEqual(verify, { app: 'stock', command: 'verify', status: 'skeleton-placeholder' });
+  // report is still a placeholder in P1/P2
+  const report = JSON.parse((await run(['stock', 'report', '--member', 'alice', ...base])).output);
+  assert.deepEqual(report, { app: 'stock', command: 'report', status: 'skeleton-placeholder' });
 });
