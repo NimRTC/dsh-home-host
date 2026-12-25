@@ -86,7 +86,7 @@ CLI 按应用声明的字段清单构建上下文包，规则：
 |---|---|
 | `schemaVersion` | 数据 schema 版本号，迁移时据此升级 |
 | `app` | 应用名（须与目录名一致） |
-| `capabilities.dataSources` | 允许的数据源标识列表（如 `akshare`） |
+| `capabilities.dataSources` | 允许的数据源提供方白名单；只写提供方标识（`tencent` / `eastmoney` / `akshare`），不写「免费源」这类模糊名——内核只能校验可枚举的标识 |
 | `capabilities.network` | 允许的网络目标类别（如 `public-quotes`） |
 | `capabilities.commands` | 允许调用的子命令列表 |
 | `contextProviders` | 任务类型 → 允许下发的字段清单声明 |
@@ -105,12 +105,14 @@ CLI 按应用声明的字段清单构建上下文包，规则：
 
 新应用接入需：① 在 `data/<member>/<app>/tenant.json` 提供清单；
 ② 注册根命令 `homehost <app> …`；③ 声明各任务的上下文提供者（哪些字段可入包）。
-示例：股票应用 manifest（`src/apps/stock.js`，骨架阶段仅注册占位命令）：
+示例：股票应用 manifest（`src/apps/stock.js`）：
 
 - 命令面：`homehost stock record|verify|report`（既定规划，见 [README.md](../README.md)）。
-- 能力：数据源 `akshare`、网络类别 `public-quotes`。
+- 能力：数据源提供方 `tencent` / `eastmoney` / `akshare`（默认走前两个的公开 HTTP 接口，
+  `akshare` 作为可选 Python 侧车）、网络类别 `public-quotes`。
 - 上下文字段：`record` → 预期五要素草稿；`verify` → 单条预期原文 + 比对结果；
   `report` → 统计结果（不含预期原文全文）。
 
-后续真实账本业务（`record/verify/report` 实现）在 CLI 骨架之上按
-[02-roadmap.md](02-roadmap.md) 阶段 0 进行，不回改本架构。
+账本业务在 CLI 骨架之上按 [02-roadmap.md](02-roadmap.md) 阶段 0 分竖切推进，不回改本架构。
+当前进度：`record` 已实现（五要素校验、无条件表述拒绝、每日上限 5 条、预期区不可改写、
+落盘 `data/<member>/stock/ledger/YYYY-MM-DD.md`）；`verify` / `report` 仍为占位。

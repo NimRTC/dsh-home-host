@@ -6,10 +6,10 @@
 
 ### 前置：CLI 骨架定版
 
-- [ ] 成员管理（注册表、PIN 哈希、会话）与租户命名空间策略、`tenant.json` 清单校验
-- [ ] 能力白名单校验与上下文包构建/审计流水
-- [ ] 骨架测试：双成员双应用隔离、路径穿越拒绝、上下文包不含未声明字段与密钥（临时目录、`node:test`）
-- [ ] CLI 命令面定版：`homehost member …`、`homehost app …`、`homehost stock record|verify|report`（骨架阶段 `stock` 仅注册 manifest 占位）
+- [x] 成员管理（注册表、PIN 哈希、会话）与租户命名空间策略、`tenant.json` 清单校验
+- [x] 能力白名单校验与上下文包构建/审计流水
+- [x] 骨架测试：双成员双应用隔离、路径穿越拒绝、上下文包不含未声明字段与密钥（临时目录、`node:test`）
+- [x] CLI 命令面定版：`homehost member …`、`homehost app …`、`homehost stock record|verify|report`
 
 骨架测试全绿后才进入下述账本流程；骨架验收即多成员隔离验收，不是「以后再补」。
 

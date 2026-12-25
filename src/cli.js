@@ -29,7 +29,10 @@ function help() {
     'Usage:',
     '  homehost member list|add|remove|login|logout|whoami [--member <name>] [--pin <pin>] [--token <t>]',
     '  homehost app list|init <app> [--member <name>]',
-    '  homehost stock record|verify|report [--member <name>] [--token <t>]',
+    '  homehost stock record --member <name> --target <t> --expectation <e> --invalidation <i>',
+    '                        --confidence <1-5> --verify-at <YYYY-MM-DD> [--id <exp-id>] [--date <d>]',
+    '  homehost stock record --member <name> --draft <json>',
+    '  homehost stock verify|report [--member <name>] [--token <t>]',
     '',
     'Options: --home <dir>  data root (default: $HOMEHOST_HOME or ./data)',
     '         --member <name>  current member (or use a login session token)',
@@ -96,7 +99,7 @@ async function run(argv) {
     const t = tenant.loadTenant(home, m, 'stock');
     if (!sub) throw new Error(`usage: homehost stock record|verify|report\n${help()}`);
     policy.assertCommand(t, sub);
-    const result = await stockApp.runPlaceholder({ command: sub, member: m, home });
+    const result = await stockApp.run({ command: sub, member: m, home, tenant: t, flags, rest });
     return { code: 0, output: JSON.stringify(result) };
   }
 
