@@ -4,6 +4,7 @@ const context = require('../../context');
 const policy = require('../../policy');
 const ledger = require('./ledger');
 const quotes = require('./quotes');
+const weeklyReport = require('./report');
 
 const APP = 'stock';
 
@@ -228,6 +229,16 @@ async function runPlaceholder({ command }) {
   return { app: APP, command, status: 'skeleton-placeholder' };
 }
 
+/** F4/F5/F6: weekly report for the natural week containing `date`. */
+async function report({ home, member, tenant, flags = {}, deps = {} }) {
+  const date = flags.date ? assertDate(String(flags.date), 'date') : localDate();
+  return weeklyReport.buildWeekReport({
+    home, member, tenant, date,
+    save: flags.save === true || flags.save === 'true',
+    deps,
+  });
+}
+
 function draftFromFlags(flags) {
   if (flags.draft) {
     if (flags.draft === true) throw new Error('--draft 需要一个 JSON 字符串');
@@ -259,6 +270,7 @@ async function run(ctx) {
     });
   }
   if (command === 'verify') return verify(ctx);
+  if (command === 'report') return report(ctx);
   return runPlaceholder({ command });
 }
 
@@ -271,6 +283,7 @@ module.exports = {
   runPlaceholder,
   record,
   verify,
+  report,
   normalizeDraft,
   checkExpectation,
   ledgerFile: ledger.ledgerPath,

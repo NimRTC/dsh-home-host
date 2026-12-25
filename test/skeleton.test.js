@@ -13,6 +13,10 @@ const context = require('../src/context');
 const { run } = require('../src/cli');
 const stockApp = require('../src/apps/stock');
 
+// these tests must never touch the network; offline mode also proves that a
+// failed calendar fetch degrades to "cannot determine" instead of guessing
+process.env.HOMEHOST_OFFLINE = '1';
+
 function tmpHome(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'homehost-test-'));
   t.after(() => fs.rmSync(home, { recursive: true, force: true }));
@@ -145,7 +149,9 @@ test('CLI end-to-end: member add/login, app init, stock placeholder', async (t) 
 
   const stockRes = await run(['stock', 'report', '--token', session.token, ...base]);
   const stockOut = JSON.parse(stockRes.output);
-  assert.deepEqual(stockOut, { app: 'stock', command: 'report', status: 'skeleton-placeholder' });
+  assert.equal(stockOut.status, 'ok');
+  assert.ok(stockOut.markdown.includes('本周概览'));
+  assert.equal(stockOut.calendar.error, 'offline mode (HOMEHOST_OFFLINE=1)');
 
   // verify has been implemented since P2: it refuses to run without a ledger
   await assert.rejects(

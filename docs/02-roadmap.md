@@ -15,7 +15,7 @@
 
 - [ ] 定版台账模板与归因 taxonomy（五选一）
 - [ ] 盘后记录 skill 与次日回填 skill（DSH 插件薄壳追问/编排，CLI 落盘与回填）
-- [ ] 周报生成脚本（`homehost stock report`）
+- [x] 周报生成脚本（`homehost stock report`）
 - [ ] 连续 5 个交易日真实填写（本人 dogfood）
 
 **出口条件**：第 1 周新版标准全部满足（见 01-mvp-spec.md 验收标准），含平台隔离项。

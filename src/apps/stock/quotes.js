@@ -22,22 +22,29 @@ function toSymbol(code) {
   throw new Error(`unsupported market for code "${code}"`);
 }
 
-async function fetchDaily(code, { count = DEFAULT_COUNT, fetchImpl = fetch, timeoutMs = 8000 } = {}) {
-  const symbol = toSymbol(code);
+async function fetchSeries(symbol, opts = {}) {
+  if (!/^(sh|sz|bj)\d{6}$/.test(String(symbol))) throw new Error(`invalid symbol "${symbol}"`);
+  const { count = DEFAULT_COUNT, fetchImpl, timeoutMs = 8000 } = opts;
+  // HOMEHOST_OFFLINE=1 keeps every caller honest offline: no network, no estimate.
+  const impl = fetchImpl || (process.env.HOMEHOST_OFFLINE === '1'
+    ? () => { throw new Error('offline mode (HOMEHOST_OFFLINE=1)'); }
+    : fetch);
   const url = `${BASE}?param=${symbol},day,,,${count},qfq`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, { signal: controller.signal });
+    const res = await impl(url, { signal: controller.signal });
     if (!res || res.ok !== true) throw new Error(`HTTP ${res ? res.status : 'no-response'}`);
     const json = await res.json();
     const node = json && json.data && json.data[symbol];
-    const raw = node && (node.qfqday || node.day);
+    const adjusted = node && node.qfqday;
+    const raw = adjusted || (node && node.day);
     if (!Array.isArray(raw) || raw.length === 0) throw new Error('empty series');
     return {
       provider: 'tencent',
       symbol,
-      adjust: 'qfq',
+      // index series come back under `day` and carry no adjustment
+      adjust: adjusted ? 'qfq' : 'none',
       tradingDays: raw.map((r) => r[0]),
       rows: raw.map((r) => ({
         date: r[0],
@@ -51,6 +58,10 @@ async function fetchDaily(code, { count = DEFAULT_COUNT, fetchImpl = fetch, time
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchDaily(code, opts = {}) {
+  return fetchSeries(toSymbol(code), opts);
 }
 
 function isTradingDay(series, date) {
@@ -96,6 +107,7 @@ module.exports = {
   DEFAULT_COUNT,
   extractCode,
   toSymbol,
+  fetchSeries,
   fetchDaily,
   isTradingDay,
   lastTradingDay,

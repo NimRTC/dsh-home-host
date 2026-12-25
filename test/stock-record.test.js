@@ -158,7 +158,16 @@ test('CLI: stock record end-to-end through the tenant layer', async (t) => {
     '--confidence', '3', '--verify-at', '2026-12-27', ...base,
   ]), /无条件表述/);
 
-  // report is still a placeholder in P1/P2
-  const report = JSON.parse((await run(['stock', 'report', '--member', 'alice', ...base])).output);
-  assert.deepEqual(report, { app: 'stock', command: 'report', status: 'skeleton-placeholder' });
+  // report runs from the CLI too; offline it must not guess overdue gaps
+  const prevOffline = process.env.HOMEHOST_OFFLINE;
+  process.env.HOMEHOST_OFFLINE = '1';
+  try {
+    const rep = JSON.parse((await run(['stock', 'report', '--member', 'alice', '--date', DATE, ...base])).output);
+    assert.equal(rep.status, 'ok');
+    assert.match(rep.calendar.error, /offline/);
+    assert.equal(rep.counts.overdue, 0);
+  } finally {
+    if (prevOffline === undefined) delete process.env.HOMEHOST_OFFLINE;
+    else process.env.HOMEHOST_OFFLINE = prevOffline;
+  }
 });

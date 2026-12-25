@@ -84,6 +84,50 @@ function renderEntry(entry) {
   ].join('\n');
 }
 
+function entryFields(entry) {
+  const get = (prefix) => {
+    const hit = entry.body.find((b) => b.line.startsWith(prefix));
+    return hit ? hit.line.slice(prefix.length).trim() : null;
+  };
+  const confidence = Number(String(get('- 把握分:') || '').split('/')[0]);
+  const result = get('- 验证结果:');
+  return {
+    target: get('- 标的:'),
+    expectation: get('- 预期:'),
+    invalidation: get('- 失效条件:'),
+    confidence: Number.isInteger(confidence) ? confidence : null,
+    verifyAt: get('- 验证时点:'),
+    verifyDate: (String(get('- 验证时点:')).match(/\d{4}-\d{2}-\d{2}/) || [])[0] || null,
+    result,
+    pending: result !== null && result.includes(PLACEHOLDER_RESULT),
+    attribution: get('- 归因:'),
+    note: get('- 备注:'),
+  };
+}
+
+function datesBetween(from, to) {
+  const out = [];
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${to}T00:00:00Z`);
+  for (let d = start; d <= end; d = new Date(d.getTime() + 86400000)) {
+    out.push(d.toISOString().slice(0, 10));
+  }
+  return out;
+}
+
+/** All entries recorded inside [from, to], oldest first. */
+function readRange(home, member, from, to) {
+  const out = [];
+  for (const date of datesBetween(from, to)) {
+    const { lines, text } = readLedger(home, member, date);
+    if (!text) continue;
+    for (const entry of parseEntries(lines)) {
+      out.push({ date, id: entry.id, ...entryFields(entry) });
+    }
+  }
+  return out;
+}
+
 /**
  * Append one expected entry. The expectation block is frozen once written:
  * an id can be created exactly once, and the daily cap is 5.
@@ -153,6 +197,7 @@ function fillVerify({ home, member, date, id, result, attribution, note }) {
 module.exports = {
   APP,
   ENTRY_LIMIT,
+  PLACEHOLDER_RESULT,
   ledgerPath,
   readLedger,
   parseEntries,
@@ -162,4 +207,7 @@ module.exports = {
   appendEntry,
   fillVerify,
   renderEntry,
+  entryFields,
+  datesBetween,
+  readRange,
 };

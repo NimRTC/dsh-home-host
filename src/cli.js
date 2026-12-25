@@ -36,7 +36,7 @@ function help() {
     '  homehost stock verify --confirm --id <exp-id> --result <命中|部分命中|未命中|未验证>',
     '                        --attribution <环境误判|板块节奏错|个股事件|执行纪律|纯随机噪声>',
     '                        [--note <text>] [--date <d>]',
-    '  homehost stock report [--member <name>] [--token <t>]',
+    '  homehost stock report [--member <name>] [--date <d>] [--save]  # natural-week report',
     '',
     'Options: --home <dir>  data root (default: $HOMEHOST_HOME or ./data)',
     '         --member <name>  current member (or use a login session token)',
