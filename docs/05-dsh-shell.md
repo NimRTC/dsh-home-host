@@ -25,6 +25,7 @@
 | `stock-record` | 写复盘 / 记一条预期 / 今天的判断记一下 | `homehost stock record [--member <m>] --draft '<json>'` |
 | `stock-verify` | 回填 / 昨天那条怎么样 / 这条算命中吗 | `homehost stock verify [--member <m>] --date <d>` → 人确认后 `--confirm --id … --result … --attribution …` |
 | `stock-weekly-report` | 周报 / 这周复盘情况 / 把握分有没有用 | `homehost stock report [--member <m>] [--date <d>] [--save]` |
+| `stock-monthly-report` | 月报 / 哪种类型胜率高 / 按打法统计一下 | `homehost stock month [--member <m>] [--date <d>] [--save]`（旧租户先 `homehost app upgrade stock --confirm`） |
 
 **身份归属**：命令以本机当前登录成员执行（`member login` 写的 12 小时会话）。
 `--member` 只是断言「我以为是这个成员」，CLI 会拿它跟会话比对，不一致直接拒绝；
@@ -52,8 +53,8 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 本仓库已按此形态提交：`cordis.patch.yml` 用行式 `insert` 挂一行 `id: homehost`、
 `name: 'dsh-home-host/plugin.mjs'`；`plugin.mjs` 导出 `{ name, inject, apply }`。
 
-`plugin.mjs` 注册一个工具 `homehost_stock`，参数是 `command`（record/verify/report，必填）、
-`member`（必填，仅作断言：必须是当前登录成员，CLI 会比对，不一致即拒）、`draft`、`date`、`id`、`save`。
+`plugin.mjs` 注册一个工具 `homehost_stock`，参数是 `command`（record/verify/report/month，必填）、
+`member`（必填，仅作断言：必须是当前登录成员，CLI 会比对，不一致即拒）、`draft`（record 用，可含 `setup` 类型标签）、`date`、`id`、`save`。
 它只做一件事：把结构化参数翻成 CLI 的 argv，再原样回传 CLI 的 stdout/stderr 与退出码。
 三条硬规矩因此是结构性成立的：
 

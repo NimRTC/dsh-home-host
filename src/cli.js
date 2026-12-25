@@ -34,14 +34,17 @@ function help() {
     '  homehost member whoami [--token <t>] [--member <name>]',
     '  homehost member remove <name> [--purge]       # default: archive data to .removed/',
     '  homehost app list|init <app>',
+    '  homehost app upgrade <app> [--confirm]        # add newly declared capabilities to tenant.json',
     '  homehost stock record --target <t> --expectation <e> --invalidation <i>',
-    '                        --confidence <1-5> --verify-at <YYYY-MM-DD> [--id <exp-id>] [--date <d>]',
+    '                        --confidence <1-5> --verify-at <YYYY-MM-DD> [--setup <类型>] [--id <exp-id>] [--date <d>]',
     '  homehost stock record --draft <json>',
+    '                        # 类型: 趋势跟随 | 事件驱动 | 超跌反弹 | 板块轮动 | 逆势防守（省略记「未标注」）',
     '  homehost stock verify [--date <d>] [--id <exp-id>]   # build backfill draft',
     '  homehost stock verify --confirm --id <exp-id> --result <命中|部分命中|未命中|未验证>',
     '                        --attribution <环境误判|板块节奏错|个股事件|执行纪律|纯随机噪声>',
     '                        [--note <text>] [--date <d>]',
     '  homehost stock report [--date <d>] [--save]  # natural-week report',
+    '  homehost stock month [--date <d>] [--save]   # natural-month report by setup type',
     '',
     'Identity: every command acts as the logged-in member (see `member login`) or as',
     '          `--member <name> --pin <pin>` given inline. `--member` alone is not a credential.',
@@ -114,13 +117,22 @@ async function run(argv) {
       const manifest = tenant.initTenant(home, m, appName, def.manifest);
       return { code: 0, output: JSON.stringify({ member: m, app: appName, manifest }) };
     }
+    if (sub === 'upgrade') {
+      const appName = rest[0];
+      if (!appName) throw new Error('usage: app upgrade <app> [--confirm]');
+      const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
+      const def = APPS[appName];
+      if (!def) throw new Error(`unknown app "${appName}"`);
+      const result = tenant.upgradeTenant(home, m, appName, def.manifest, { confirm: flags.confirm === true });
+      return { code: 0, output: JSON.stringify({ member: m, app: appName, ...result }) };
+    }
     throw new Error(`unknown app command "${sub || ''}"\n${help()}`);
   }
 
   if (group === 'stock') {
     const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
     const t = tenant.loadTenant(home, m, 'stock');
-    if (!sub) throw new Error(`usage: homehost stock record|verify|report\n${help()}`);
+    if (!sub) throw new Error(`usage: homehost stock record|verify|report|month\n${help()}`);
     policy.assertCommand(t, sub);
     const result = await stockApp.run({ command: sub, member: m, home, tenant: t, flags, rest });
     return { code: 0, output: JSON.stringify(result) };

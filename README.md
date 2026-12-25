@@ -38,6 +38,7 @@ node bin/homehost.js app init stock
 # 3) 盘后记录一条可证伪预期（五要素缺一不可，一天最多 5 条）
 node bin/homehost.js stock record \
   --target 600036 --confidence 3 --verify-at 2026-12-26 \
+  --setup 趋势跟随 \
   --expectation "若明日收盘站上 MA5 则延续" \
   --invalidation "收盘跌破 MA5"
 
@@ -46,8 +47,18 @@ node bin/homehost.js stock verify --date 2026-12-25
 node bin/homehost.js stock verify --date 2026-12-25 \
   --confirm --id EXP-2026-12-25-01 --result 命中 --attribution 个股事件
 
-# 5) 生成自然周周报（默认只打印；加 --save 落盘到 <member>/stock/reports/）
+# 5) 生成自然周周报 / 自然月月报（默认只打印；加 --save 落盘到 <member>/stock/reports/）
 node bin/homehost.js stock report --date 2026-12-25 --save
+node bin/homehost.js stock month  --date 2026-12-25 --save
+```
+
+`--setup` 是可选的打法标签，五类固定：`趋势跟随` / `事件驱动` / `超跌反弹` / `板块轮动` / `逆势防守`；不写记「未标注」。它只用于月报分组，写非法值会被拒绝（防止自由文本把统计切碎）。
+
+老成员目录升级到新命令时不会自动放权，要显式加白：
+
+```bash
+node bin/homehost.js app upgrade stock            # 干跑，只打印待新增项
+node bin/homehost.js app upgrade stock --confirm   # 落盘；只加不减，撤权需手工改 tenant.json
 ```
 
 **身份规则（重要）**：命令以「当前登录成员」身份执行。`--member <name>` 不是凭据——单独写会被拒绝，它要么用于核对当前会话，要么配合 `--pin` 现场认证（`stock record --member alice --pin 1234 …`）。跨成员必须重新 `member login`，这样薄壳或模型没办法拼个成员名就去读别人的账本。
@@ -69,9 +80,10 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 
 不用先记账也能看到成品长什么样：
 
-- 虚构标的的示例台账：`data/examples/demo/stock/ledger/2026-12-21.md` ~ `2026-12-24.md`（8 条预期，覆盖命中/部分命中/未命中/未回填四种状态，五类归因都用到了）
+- 虚构标的的示例台账：`data/examples/demo/stock/ledger/2026-12-21.md` ~ `2026-12-24.md`（8 条预期，覆盖命中/部分命中/未命中/未回填四种状态，五类归因与五类 setup 标签都用到了）
 - 由上面台账真实生成的脱敏示例周报：[`data/examples/demo/stock/reports/2026-12-21.md`](data/examples/demo/stock/reports/2026-12-21.md)（含概览、把握分校准、归因分布、逾期缺口，人工栏位留空）
-- 示例是**测试对象**而不是摆设：`test/examples.test.js` 会把它们拷进临时目录，走真实的 report 路径校验统计口径，并对 6 位真实代码做断言（示例标的必须是 `DEMO-*`）。
+- 同一份台账生成的示例月报：[`data/examples/demo/stock/reports/month-2026-12.md`](data/examples/demo/stock/reports/month-2026-12.md)（多一张按 setup 类型的命中率与样本量表，样本不足会自己标出来）
+- 示例是**测试对象**而不是摆设：`test/examples.test.js` 会把它们拷进临时目录，走真实的 report/month 路径校验统计口径，断言示例标的必须是 `DEMO-*`，并要求仓库里的示例月报与代码当前输出**逐字节一致**（统计口径改了却没重新生成，CI 会红）。
 
 ## 定位
 
@@ -91,24 +103,27 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 4. **把握分 1–5**：用于按分桶统计命中率，检验校准度；
 5. **验证时点**：次日 / 次周，写明要看什么数据；
 6. **验证结果**：命中 / 部分命中 / 未命中，由次日公开行情数据回填草稿、人工确认；
-7. **归因标签（五选一）**：环境误判 / 板块节奏错 / 个股事件 / 执行纪律 / 纯随机噪声。
+7. **归因标签（五选一）**：环境误判 / 板块节奏错 / 个股事件 / 执行纪律 / 纯随机噪声；
+8. **类型标签（可选的第六项）**：趋势跟随 / 事件驱动 / 超跌反弹 / 板块轮动 / 逆势防守，只用于月报分组。
 
 ## 当前状态
 
-平台内核与账本 MVP 已实装并有测试覆盖（`npm test`，43 项；CI 跑 Ubuntu + Windows 双平台）：
+平台内核、账本 MVP 与月报已实装并有测试覆盖（`npm test`，47 项；CI 跑 Ubuntu + Windows 双平台）：
 
 | 能力 | 状态 | 落点 |
 |---|---|---|
 | 成员 × 应用双层租户、PIN 哈希、会话令牌 | 已实现 | `src/members.js`、`src/tenant.js` |
 | 身份凭据：本机会话 12h / `--member` + `--pin` 现场认证；成员名单独不作凭据；PIN 连续错 5 次锁 5 分钟 | 已实现 | `src/members.js`、`test/members-auth.test.js` |
 | 移除成员即撤权：会话吊销 + 数据归档到 `.removed/`，`--purge` 才真删 | 已实现 | `src/members.js` |
+| 租户升级：`app upgrade` 只把 manifest 新增能力加白，干跑可预览，只加不减 | 已实现 | `src/tenant.js`、`test/stock-month.test.js` |
 | 能力白名单（数据源/网络/命令）与上下文包最小化 + 审计 | 已实现 | `src/policy.js`、`src/context.js` |
 | Markdown 台账（五要素校验、拒绝无条件表述、每日 5 条、id 不可重写） | 已实现 | `src/apps/stock/ledger.js` |
 | 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |
 | 自然周周报（概览/把握分校准/归因分布/逾期缺口/纪律自检） | 已实现 | `src/apps/stock/report.js` |
+| 自然月月报（按 setup 类型统计命中率与样本量、把握分校准、逾期缺口） | 已实现 | `src/apps/stock/report.js`、`.dsh/skills/stock-monthly-report` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
-| 执行台导入、月报、盘后提醒、Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 2–3 |
+| 执行台导入、盘后提醒、Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 2–3 |
 
 ## 明确不做（红线）
 

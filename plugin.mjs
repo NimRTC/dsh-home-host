@@ -53,6 +53,8 @@ export function buildArgv(args) {
   if (command === 'verify' && id !== undefined) argv.push('--id', id);
   if (command === 'report' && date !== undefined) argv.push('--date', date);
   if (command === 'report' && save === true) argv.push('--save');
+  if (command === 'month' && date !== undefined) argv.push('--date', date);
+  if (command === 'month' && save === true) argv.push('--save');
 
   return argv;
 }
@@ -99,18 +101,20 @@ export async function apply(ctx) {
       name: 'homehost_stock',
       description:
         'Run the local stock-review ledger (homehost CLI) for the logged-in member: record a post-close ' +
-        'expectation, build a next-day verification draft, or render the natural-week report. The CLI owns ' +
-        'all writes and owns identity: it acts as the machine login session and rejects the call when ' +
-        '`member` does not match it, so this tool can never switch members. It never passes --confirm, ' +
-        'because choosing the result and attribution is a human decision that must not be automated.',
+        'expectation, build a next-day verification draft, render the natural-week report, or render the ' +
+        'natural-month report by setup type. The CLI owns all writes and owns identity: it acts as the ' +
+        'machine login session and rejects the call when `member` does not match it, so this tool can never ' +
+        'switch members. It never passes --confirm, because choosing the result and attribution is a human ' +
+        'decision that must not be automated.',
       parameters: {
         command: {
           type: 'string',
-          enum: ['record', 'verify', 'report'],
+          enum: ['record', 'verify', 'report', 'month'],
           required: true,
           description:
             'record = write today\'s expectation; verify = build the backfill draft for one entry (no --confirm); ' +
-            'report = render the natural-week report (Mon–Sun).',
+            'report = render the natural-week report (Mon–Sun); month = render the natural-month report with ' +
+            'per-setup hit rates.',
         },
         member: {
           type: 'string',
@@ -125,11 +129,15 @@ export async function apply(ctx) {
           additionalProperties: true,
           description:
             'record only. The five elements as one object: target, expectation, invalidation, confidence (1-5), ' +
-            'verifyAt (YYYY-MM-DD, not earlier than the record date). Ask the user for all five; never invent one.',
+            'verifyAt (YYYY-MM-DD, not earlier than the record date). Optional `setup` labels the playbook and ' +
+            'must be one of 趋势跟随 / 事件驱动 / 超跌反弹 / 板块轮动 / 逆势防守; omit it rather than inventing ' +
+            'a new label. Ask the user for the five elements; never invent one.',
         },
         date: {
           type: 'string',
-          description: 'verify/report only. Ledger date in YYYY-MM-DD; verify defaults to the most recent unfinished day.',
+          description:
+            'verify/report/month only. Ledger date in YYYY-MM-DD; report/month treat it as "the week/month ' +
+            'containing this day"; verify defaults to today.',
         },
         id: {
           type: 'string',
@@ -137,7 +145,9 @@ export async function apply(ctx) {
         },
         save: {
           type: 'boolean',
-          description: 'report only. Write the rendered report next to the ledger instead of only printing it.',
+          description:
+            'report/month only. Write the rendered report next to the ledger (reports/<monday>.md or ' +
+            'reports/month-YYYY-MM.md) instead of only printing it.',
         },
       },
       output: {

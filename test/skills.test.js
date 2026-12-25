@@ -12,7 +12,7 @@ const KEBAB_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const KNOWN = {
   stock: new Set(stockApp.manifest.capabilities.commands),
-  app: new Set(['list', 'init']),
+  app: new Set(['list', 'init', 'upgrade']),
   member: new Set(['add', 'list', 'remove', 'login', 'logout', 'whoami']),
 };
 

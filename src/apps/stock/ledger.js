@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { resolveMemberPath } = require('../../tenant');
 const { writeAtomic } = require('../../util');
+const { UNTAGGED_SETUP } = require('./taxonomy');
 
 const APP = 'stock';
 const ENTRY_LIMIT = 5;
@@ -72,6 +73,7 @@ function renderEntry(entry) {
   return [
     `### ${entry.id}`,
     `- 标的: ${entry.target}`,
+    `- 类型: ${entry.setup || UNTAGGED_SETUP}`,
     `- 预期: ${entry.expectation}`,
     `- 失效条件: ${entry.invalidation}`,
     `- 把握分: ${entry.confidence}/5`,
@@ -93,6 +95,7 @@ function entryFields(entry) {
   const result = get('- 验证结果:');
   return {
     target: get('- 标的:'),
+    setup: get('- 类型:') || UNTAGGED_SETUP,
     expectation: get('- 预期:'),
     invalidation: get('- 失效条件:'),
     confidence: Number.isInteger(confidence) ? confidence : null,
@@ -198,6 +201,7 @@ module.exports = {
   APP,
   ENTRY_LIMIT,
   PLACEHOLDER_RESULT,
+  UNTAGGED_SETUP,
   ledgerPath,
   readLedger,
   parseEntries,

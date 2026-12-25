@@ -5,6 +5,7 @@ const policy = require('../../policy');
 const ledger = require('./ledger');
 const quotes = require('./quotes');
 const weeklyReport = require('./report');
+const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP } = require('./taxonomy');
 
 const APP = 'stock';
 
@@ -16,12 +17,13 @@ const manifest = {
     // that the app stays inside this list; picking a provider is an app detail.
     dataSources: ['tencent', 'eastmoney', 'akshare'],
     network: ['public-quotes'],
-    commands: ['record', 'verify', 'report'],
+    commands: ['record', 'verify', 'report', 'month'],
   },
   contextProviders: {
     record: ['draft'],
     verify: ['statement', 'invalidation', 'check'],
     report: ['stats'],
+    month: ['stats'],
   },
 };
 
@@ -30,8 +32,7 @@ const CONDITION_RE = /(若|如果|一旦|假如|倘若|除非|当)/;
 const CONSEQUENT_RE = /(则|就|即可|才算|才可|可看|便可)/;
 const UNCONDITIONAL_RE = /(看好|看空|有望|必涨|必跌|稳赚|肯定涨|肯定跌)/;
 
-const RESULTS = ['命中', '部分命中', '未命中', '未验证'];
-const ATTRIBUTIONS = ['环境误判', '板块节奏错', '个股事件', '执行纪律', '纯随机噪声'];
+
 const MA5_RE = /MA\s*5|5\s*日均?线/i;
 
 function pad(n) {
@@ -79,7 +80,12 @@ function normalizeDraft(input = {}, { date }) {
   assertDate(found[0], 'verifyAt');
   if (found[0] < date) throw new Error(`verifyAt ${found[0]} 早于记录日 ${date}`);
   checkExpectation(expectation);
-  return { target, expectation, invalidation, confidence, verifyAt };
+  const setupRaw = input.setup === undefined || input.setup === null ? '' : String(input.setup).trim();
+  const setup = setupRaw || UNTAGGED_SETUP;
+  if (setup !== UNTAGGED_SETUP && !SETUPS.includes(setup)) {
+    throw new Error(`类型必须是 ${SETUPS.join(' / ')}（省略则记「${UNTAGGED_SETUP}」），收到「${setup}」`);
+  }
+  return { target, setup, expectation, invalidation, confidence, verifyAt };
 }
 
 /** F1: append one entry to data/<member>/stock/ledger/YYYY-MM-DD.md. */
@@ -96,6 +102,7 @@ function record({ home, member, draft = {}, date = localDate(), now = new Date()
     status: 'recorded',
     id: res.id,
     date,
+    setup: entry.setup,
     file: res.file,
     entries: res.count,
     remaining: res.remaining,
@@ -239,6 +246,16 @@ async function report({ home, member, tenant, flags = {}, deps = {} }) {
   });
 }
 
+/** 阶段 2：自然月报，按 setup 类型看命中率与样本量。 */
+async function month({ home, member, tenant, flags = {}, deps = {} }) {
+  const date = flags.date ? assertDate(String(flags.date), 'date') : localDate();
+  return weeklyReport.buildMonthReport({
+    home, member, tenant, date,
+    save: flags.save === true || flags.save === 'true',
+    deps,
+  });
+}
+
 function draftFromFlags(flags) {
   if (flags.draft) {
     if (flags.draft === true) throw new Error('--draft 需要一个 JSON 字符串');
@@ -251,6 +268,7 @@ function draftFromFlags(flags) {
   return {
     id: typeof flags.id === 'string' ? flags.id : undefined,
     target: flags.target,
+    setup: flags.setup,
     expectation: flags.expectation,
     invalidation: flags.invalidation,
     confidence: flags.confidence,
@@ -271,19 +289,22 @@ async function run(ctx) {
   }
   if (command === 'verify') return verify(ctx);
   if (command === 'report') return report(ctx);
+  if (command === 'month') return month(ctx);
   return runPlaceholder({ command });
 }
 
 module.exports = {
   manifest,
-  commands: ['record', 'verify', 'report'],
+  commands: ['record', 'verify', 'report', 'month'],
   results: RESULTS,
   attributions: ATTRIBUTIONS,
+  setups: SETUPS,
   run,
   runPlaceholder,
   record,
   verify,
   report,
+  month,
   normalizeDraft,
   checkExpectation,
   ledgerFile: ledger.ledgerPath,

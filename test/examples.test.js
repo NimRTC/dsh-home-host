@@ -92,3 +92,31 @@ test('examples stay offline-safe: no calendar means gap reported as undeterminab
     else process.env.HOMEHOST_OFFLINE = prev;
   }
 });
+
+test('shipped monthly example is byte-identical to what the code renders', async (t) => {
+  const home = copyExamples(t);
+  const out = await report.buildMonthReport({
+    home,
+    member: 'demo',
+    tenant: stockApp.manifest,
+    date: '2026-12-24',
+    deps: { fetchImpl: calendarFetch(CAL_DAYS) },
+  });
+
+  assert.equal(out.month.label, '2026-12');
+  assert.equal(out.counts.total, 8);
+  const byName = Object.fromEntries(out.setups.map((s) => [s.name, s]));
+  // 五类标签都用到了，老条目已补齐类型行 → 不应出现「未标注」
+  for (const name of stockApp.setups) assert.ok(byName[name], `缺类型行: ${name}`);
+  assert.equal(byName['未标注'], undefined, '示例台账已补齐类型行，不该再有未标注条目');
+  // 事件驱动是唯一有 2 条可判定样本的类型：1 部分命中 + 1 命中 → 50%
+  assert.equal(byName['事件驱动'].decided, 2);
+  assert.equal(byName['事件驱动'].rate, 0.5);
+
+  const shipped = fs.readFileSync(path.join(home, 'demo', 'stock', 'reports', 'month-2026-12.md'), 'utf8');
+  assert.equal(
+    out.markdown,
+    shipped,
+    '仓库里的示例月报与代码输出不一致：改完统计逻辑要重新生成 data/examples/demo/stock/reports/month-2026-12.md',
+  );
+});

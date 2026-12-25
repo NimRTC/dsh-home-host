@@ -59,6 +59,72 @@ function initTenant(home, member, app, manifest) {
   return validated;
 }
 
+/**
+ * 计算「现有 tenant.json → 应用当前 manifest」的增量。
+ *
+ * 只加不减：给成员收窄能力属于撤权，必须手工改 tenant.json 并留痕，
+ * 不能由一次 `app upgrade` 顺手完成。新增的每条能力/字段都会打印出来要求确认。
+ */
+function planTenantUpgrade(current, desired, app) {
+  const target = validateTenant(desired, app);
+  const added = { dataSources: [], network: [], commands: [], contextTasks: [] };
+  for (const key of ['dataSources', 'network', 'commands']) {
+    for (const v of target.capabilities[key]) {
+      if (!current.capabilities[key].includes(v)) added[key].push(v);
+    }
+  }
+  const contextProviders = { ...current.contextProviders };
+  for (const [task, fields] of Object.entries(target.contextProviders)) {
+    const have = contextProviders[task];
+    if (!have) {
+      contextProviders[task] = [...fields];
+      added.contextTasks.push(task);
+    } else {
+      const miss = fields.filter((f) => !have.includes(f));
+      if (miss.length > 0) {
+        contextProviders[task] = [...have, ...miss];
+        added.contextTasks.push(task);
+      }
+    }
+  }
+  const next = {
+    ...current,
+    capabilities: {
+      ...current.capabilities,
+      dataSources: [...new Set([...current.capabilities.dataSources, ...target.capabilities.dataSources])],
+      network: [...new Set([...current.capabilities.network, ...target.capabilities.network])],
+      commands: [...new Set([...current.capabilities.commands, ...target.capabilities.commands])],
+    },
+    contextProviders,
+  };
+  const changed = added.dataSources.length + added.network.length
+    + added.commands.length + added.contextTasks.length > 0;
+  return { changed, added, next };
+}
+
+function upgradeTenant(home, member, app, manifest, options = {}) {
+  validateId(member, 'member');
+  validateId(app, 'app');
+  const file = resolveMemberPath(home, member, app, 'tenant.json');
+  if (!fs.existsSync(file)) {
+    throw new Error(`tenant not initialized: ${path.join(member, app)} (run: homehost app init ${app})`);
+  }
+  const current = validateTenant(readJson(file, null), app);
+  const plan = planTenantUpgrade(current, manifest, app);
+  if (!plan.changed) return { changed: false, applied: false, added: plan.added, manifest: current };
+  if (options.confirm !== true) {
+    return {
+      changed: true,
+      applied: false,
+      added: plan.added,
+      manifest: current,
+      hint: '以上为待新增项；确认后加 --confirm 落盘（只加不减，撤权需手工改 tenant.json）',
+    };
+  }
+  writeJsonAtomic(file, plan.next);
+  return { changed: true, applied: true, added: plan.added, manifest: plan.next };
+}
+
 function listApps(home, member) {
   validateId(member, 'member');
   const memberDir = path.join(home, member);
@@ -69,4 +135,7 @@ function listApps(home, member) {
     .sort();
 }
 
-module.exports = { resolveHome, tenantDir, resolveMemberPath, validateTenant, loadTenant, initTenant, listApps };
+module.exports = {
+  resolveHome, tenantDir, resolveMemberPath, validateTenant, loadTenant, initTenant,
+  planTenantUpgrade, upgradeTenant, listApps,
+};
