@@ -137,10 +137,11 @@ test('CLI end-to-end: member add/login, app init, stock placeholder', async (t) 
   const home = tmpHome(t);
   const base = ['--home', home];
   await run(['member', 'add', 'alice', '--pin', '1111', ...base]);
-  await run(['member', 'add', 'bob', '--pin', '2222', ...base]);
   const loginRes = await run(['member', 'login', 'alice', '--pin', '1111', ...base]);
   const session = JSON.parse(loginRes.output);
   assert.ok(session.token);
+  // 已有成员后再建成员需要现有身份（这里靠 alice 的会话）
+  await run(['member', 'add', 'bob', '--pin', '2222', ...base]);
 
   const initRes = await run(['app', 'init', 'stock', '--member', 'alice', ...base]);
   const init = JSON.parse(initRes.output);
@@ -159,9 +160,11 @@ test('CLI end-to-end: member add/login, app init, stock placeholder', async (t) 
     /ledger not found/
   );
 
+  // acting member is the logged-in one: asking for another member is refused outright,
+  // not silently answered from bob's (empty) tenant
   await assert.rejects(
     () => run(['stock', 'verify', '--member', 'bob', ...base]),
-    /tenant not initialized/
+    /member mismatch/
   );
   await assert.rejects(
     () => run(['stock', 'trade', '--token', session.token, ...base]),

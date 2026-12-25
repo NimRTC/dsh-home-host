@@ -13,12 +13,13 @@ description: 生成股票复盘周报，看本周判断质量。用户说「周�
 
 ## 步骤
 
-1. **生成**（默认当周；要看别的周就传那一周里任意一天）：
+1. **生成**（以当前登录成员身份；默认当周，要看别的周就传那一周里任意一天）：
 
    ```
-   homehost stock report --member <成员名> --date 2026-12-25 --save
+   homehost stock report --date 2026-12-25 --save
    ```
 
+   报 `no current member` 就请用户自己在本机终端 `homehost member login <成员名>` 一次（PIN 不要替他填、不要猜）。
    `--save` 会把周报写到 `data/<成员>/stock/reports/<周一日期>.md`，方便留档和 git 审计。
 
 2. **只讲这几件事**：

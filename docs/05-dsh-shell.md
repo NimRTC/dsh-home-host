@@ -22,9 +22,14 @@
 
 | Skill | 触发示例 | 调用的 CLI |
 |---|---|---|
-| `stock-record` | 写复盘 / 记一条预期 / 今天的判断记一下 | `homehost stock record --member <m> --draft '<json>'` |
-| `stock-verify` | 回填 / 昨天那条怎么样 / 这条算命中吗 | `homehost stock verify --member <m> --date <d>` → 人确认后 `--confirm --id … --result … --attribution …` |
-| `stock-weekly-report` | 周报 / 这周复盘情况 / 把握分有没有用 | `homehost stock report --member <m> [--date <d>] [--save]` |
+| `stock-record` | 写复盘 / 记一条预期 / 今天的判断记一下 | `homehost stock record [--member <m>] --draft '<json>'` |
+| `stock-verify` | 回填 / 昨天那条怎么样 / 这条算命中吗 | `homehost stock verify [--member <m>] --date <d>` → 人确认后 `--confirm --id … --result … --attribution …` |
+| `stock-weekly-report` | 周报 / 这周复盘情况 / 把握分有没有用 | `homehost stock report [--member <m>] [--date <d>] [--save]` |
+
+**身份归属**：命令以本机当前登录成员执行（`member login` 写的 12 小时会话）。
+`--member` 只是断言「我以为是这个成员」，CLI 会拿它跟会话比对，不一致直接拒绝；
+它不是凭据，薄壳也不能用它切成员。会话过期时 CLI 报 `no current member`，
+此时应请用户本人在终端 `homehost member login <name> --pin <pin>`，PIN 不进对话。
 
 ## 三条不可协商的分工
 
@@ -48,8 +53,9 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 `name: 'dsh-home-host/plugin.mjs'`；`plugin.mjs` 导出 `{ name, inject, apply }`。
 
 `plugin.mjs` 注册一个工具 `homehost_stock`，参数是 `command`（record/verify/report，必填）、
-`member`（必填）、`draft`、`date`、`id`、`save`。它只做一件事：把结构化参数翻成 CLI 的 argv，
-再原样回传 CLI 的 stdout/stderr 与退出码。三条硬规矩因此是结构性成立的：
+`member`（必填，仅作断言：必须是当前登录成员，CLI 会比对，不一致即拒）、`draft`、`date`、`id`、`save`。
+它只做一件事：把结构化参数翻成 CLI 的 argv，再原样回传 CLI 的 stdout/stderr 与退出码。
+三条硬规矩因此是结构性成立的：
 
 - 插件不写文件，落盘全部发生在 CLI 里（数据目录由 `src/tenant.js` 按**模块位置**解析，与 cwd 无关）；
 - **代码里没有 `--confirm` 这个开关**，结果与归因只能由人选定，工具层面无法自动化；

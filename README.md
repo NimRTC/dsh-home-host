@@ -28,27 +28,29 @@ git clone git@github.com:NimRTC/dsh-home-host.git
 cd dsh-home-host
 npm install
 
-# 1) 建成员（内部档案，PIN 只存哈希）并登录
+# 1) 建成员（内部档案，PIN 只存哈希）并登录一次
 node bin/homehost.js member add alice --pin 1234
-node bin/homehost.js member login alice --pin 1234      # 拿到 session token
+node bin/homehost.js member login alice --pin 1234      # 12 小时本机会话，写入 ./data/.session.json
 
 # 2) 初始化股票应用（按 tenant.json 清单校验能力白名单）
-node bin/homehost.js app init stock --member alice
+node bin/homehost.js app init stock
 
 # 3) 盘后记录一条可证伪预期（五要素缺一不可，一天最多 5 条）
-node bin/homehost.js stock record --member alice \
+node bin/homehost.js stock record \
   --target 600036 --confidence 3 --verify-at 2026-12-26 \
   --expectation "若明日收盘站上 MA5 则延续" \
   --invalidation "收盘跌破 MA5"
 
 # 4) 次日生成回填草稿（只给客观数据与候选），人工确认后落盘
-node bin/homehost.js stock verify --member alice --date 2026-12-25
-node bin/homehost.js stock verify --member alice --date 2026-12-25 \
+node bin/homehost.js stock verify --date 2026-12-25
+node bin/homehost.js stock verify --date 2026-12-25 \
   --confirm --id EXP-2026-12-25-01 --result 命中 --attribution 个股事件
 
 # 5) 生成自然周周报（默认只打印；加 --save 落盘到 <member>/stock/reports/）
-node bin/homehost.js stock report --member alice --date 2026-12-25 --save
+node bin/homehost.js stock report --date 2026-12-25 --save
 ```
+
+**身份规则（重要）**：命令以「当前登录成员」身份执行。`--member <name>` 不是凭据——单独写会被拒绝，它要么用于核对当前会话，要么配合 `--pin` 现场认证（`stock record --member alice --pin 1234 …`）。跨成员必须重新 `member login`，这样薄壳或模型没办法拼个成员名就去读别人的账本。
 
 数据根目录默认 `./data`，可用 `--home <dir>` 或 `HOMEHOST_HOME` 指定；`HOMEHOST_OFFLINE=1` 让所有取数显式失败而不是偷偷联网。
 
@@ -93,11 +95,13 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 
 ## 当前状态
 
-平台内核与账本 MVP 已实装并有测试覆盖（`npm test`，37 项；CI 跑 Ubuntu + Windows 双平台）：
+平台内核与账本 MVP 已实装并有测试覆盖（`npm test`，43 项；CI 跑 Ubuntu + Windows 双平台）：
 
 | 能力 | 状态 | 落点 |
 |---|---|---|
 | 成员 × 应用双层租户、PIN 哈希、会话令牌 | 已实现 | `src/members.js`、`src/tenant.js` |
+| 身份凭据：本机会话 12h / `--member` + `--pin` 现场认证；成员名单独不作凭据；PIN 连续错 5 次锁 5 分钟 | 已实现 | `src/members.js`、`test/members-auth.test.js` |
+| 移除成员即撤权：会话吊销 + 数据归档到 `.removed/`，`--purge` 才真删 | 已实现 | `src/members.js` |
 | 能力白名单（数据源/网络/命令）与上下文包最小化 + 审计 | 已实现 | `src/policy.js`、`src/context.js` |
 | Markdown 台账（五要素校验、拒绝无条件表述、每日 5 条、id 不可重写） | 已实现 | `src/apps/stock/ledger.js` |
 | 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |

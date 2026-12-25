@@ -27,19 +27,27 @@ function help() {
     'homehost — DSH home host CLI (member x app tenants)',
     '',
     'Usage:',
-    '  homehost member list|add|remove|login|logout|whoami [--member <name>] [--pin <pin>] [--token <t>]',
-    '  homehost app list|init <app> [--member <name>]',
-    '  homehost stock record --member <name> --target <t> --expectation <e> --invalidation <i>',
+    '  homehost member add <name> --pin <pin>',
+    '  homehost member list',
+    '  homehost member login <name> --pin <pin>      # issue a 12h session for this machine',
+    '  homehost member logout [--token <t>]          # default: drop the current machine session',
+    '  homehost member whoami [--token <t>] [--member <name>]',
+    '  homehost member remove <name> [--purge]       # default: archive data to .removed/',
+    '  homehost app list|init <app>',
+    '  homehost stock record --target <t> --expectation <e> --invalidation <i>',
     '                        --confidence <1-5> --verify-at <YYYY-MM-DD> [--id <exp-id>] [--date <d>]',
-    '  homehost stock record --member <name> --draft <json>',
-    '  homehost stock verify [--member <name>] [--date <d>] [--id <exp-id>]   # build backfill draft',
+    '  homehost stock record --draft <json>',
+    '  homehost stock verify [--date <d>] [--id <exp-id>]   # build backfill draft',
     '  homehost stock verify --confirm --id <exp-id> --result <命中|部分命中|未命中|未验证>',
     '                        --attribution <环境误判|板块节奏错|个股事件|执行纪律|纯随机噪声>',
     '                        [--note <text>] [--date <d>]',
-    '  homehost stock report [--member <name>] [--date <d>] [--save]  # natural-week report',
+    '  homehost stock report [--date <d>] [--save]  # natural-week report',
+    '',
+    'Identity: every command acts as the logged-in member (see `member login`) or as',
+    '          `--member <name> --pin <pin>` given inline. `--member` alone is not a credential.',
     '',
     'Options: --home <dir>  data root (default: $HOMEHOST_HOME or ./data)',
-    '         --member <name>  current member (or use a login session token)',
+    '         --member <name>  assert/verify the acting member; requires a session or --pin',
   ].join('\n');
 }
 
@@ -55,14 +63,26 @@ async function run(argv) {
   if (group === 'member') {
     if (sub === 'list') return { code: 0, output: JSON.stringify(members.listMembers(home), null, 2) };
     if (sub === 'add') {
-      const name = rest[0] || flags.member;
+      const name = rest[0];
       if (!name || !flags.pin) throw new Error('usage: member add <name> --pin <pin>');
+      // 首次建档（注册表为空）允许无会话；之后新增成员要现有成员身份，避免孤儿档案被随手塞进来
+      if (members.listMembers(home).length > 0) {
+        members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
+      }
       return { code: 0, output: JSON.stringify(members.addMember(home, name, flags.pin)) };
     }
     if (sub === 'remove') {
-      const name = rest[0] || flags.member;
-      if (!name) throw new Error('usage: member remove <name>');
-      return { code: 0, output: JSON.stringify(members.removeMember(home, name)) };
+      const name = rest[0];
+      if (!name) throw new Error('usage: member remove <name> [--purge]');
+      // 移除是不可逆的撤权动作：必须以被移除成员本人身份执行（忘 PIN 只能手工改 members.json）
+      const current = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
+      if (current !== name) {
+        throw new Error(
+          `member remove must run as the member being removed: current login is ${current} ` +
+            `(run: homehost member login ${name} --pin <pin>)`,
+        );
+      }
+      return { code: 0, output: JSON.stringify(members.removeMember(home, name, { purge: flags.purge === true })) };
     }
     if (sub === 'login') {
       const name = rest[0] || flags.member;
@@ -71,11 +91,10 @@ async function run(argv) {
       return { code: 0, output: JSON.stringify(s) };
     }
     if (sub === 'logout') {
-      if (!flags.token) throw new Error('usage: member logout --token <t>');
       return { code: 0, output: JSON.stringify(members.logout(home, flags.token)) };
     }
     if (sub === 'whoami') {
-      const m = members.resolveMember(home, { token: flags.token, member: flags.member });
+      const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
       return { code: 0, output: m };
     }
     throw new Error(`unknown member command "${sub || ''}"\n${help()}`);
@@ -83,13 +102,13 @@ async function run(argv) {
 
   if (group === 'app') {
     if (sub === 'list') {
-      const m = members.resolveMember(home, { token: flags.token, member: flags.member });
+      const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
       return { code: 0, output: JSON.stringify(tenant.listApps(home, m)) };
     }
     if (sub === 'init') {
       const appName = rest[0];
-      if (!appName) throw new Error('usage: app init <app> --member <name>');
-      const m = members.resolveMember(home, { token: flags.token, member: flags.member });
+      if (!appName) throw new Error('usage: app init <app>');
+      const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
       const def = APPS[appName];
       if (!def) throw new Error(`unknown app "${appName}"`);
       const manifest = tenant.initTenant(home, m, appName, def.manifest);
@@ -99,7 +118,7 @@ async function run(argv) {
   }
 
   if (group === 'stock') {
-    const m = members.resolveMember(home, { token: flags.token, member: flags.member });
+    const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
     const t = tenant.loadTenant(home, m, 'stock');
     if (!sub) throw new Error(`usage: homehost stock record|verify|report\n${help()}`);
     policy.assertCommand(t, sub);

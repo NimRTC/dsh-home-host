@@ -98,9 +98,10 @@ export async function apply(ctx) {
     defineTool({
       name: 'homehost_stock',
       description:
-        'Run the local stock-review ledger (homehost CLI) for one member: record a post-close expectation, ' +
-        'build a next-day verification draft, or render the natural-week report. The CLI owns all writes; ' +
-        'this tool only translates structured arguments into its command line. It never passes --confirm, ' +
+        'Run the local stock-review ledger (homehost CLI) for the logged-in member: record a post-close ' +
+        'expectation, build a next-day verification draft, or render the natural-week report. The CLI owns ' +
+        'all writes and owns identity: it acts as the machine login session and rejects the call when ' +
+        '`member` does not match it, so this tool can never switch members. It never passes --confirm, ' +
         'because choosing the result and attribution is a human decision that must not be automated.',
       parameters: {
         command: {
@@ -114,7 +115,10 @@ export async function apply(ctx) {
         member: {
           type: 'string',
           required: true,
-          description: 'Member whose ledger is used. Every path stays inside that member\'s tenant directory.',
+          description:
+            'Member whose ledger the user expects. This is an assertion, not a credential: the CLI resolves ' +
+            'the acting member from the machine login session and rejects the call on mismatch. Never invent ' +
+            'or switch a member here; if the session is missing, ask the user to run `homehost member login`.',
         },
         draft: {
           type: 'object',

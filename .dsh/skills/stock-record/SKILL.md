@@ -15,8 +15,10 @@ description: 盘后写下次日可证伪的股票预期（复盘账本）。用�
 ## 前置
 
 1. 确认 CLI 可用：`homehost --help`；报「找不到命令」就用 `node bin/homehost.js --help`（在仓库根目录下）。
-2. 确认成员已初始化：`homehost app list --member <成员名>`。为空或报 `tenant not initialized`，先跑
-   `homehost app init stock --member <成员名>`。
+2. 确认当前登录成员：`homehost member whoami`。报 `no current member` 说明本机没登录，请用户**自己**在终端跑
+   `homehost member login <成员名>` —— PIN 不能替用户填、不能猜、不能从别处读。
+3. 确认该成员的账本已初始化：`homehost app list`。为空或报 `tenant not initialized`，先跑
+   `homehost app init stock`。
 
 ## 步骤
 
@@ -35,7 +37,7 @@ description: 盘后写下次日可证伪的股票预期（复盘账本）。用�
 4. **落盘**（推荐用 `--draft` 传 JSON，避免中文标点在 shell 里被拆开）：
 
    ```
-   homehost stock record --member <成员名> --draft '{"target":"银行板块 / 600036","expectation":"若明日放量站上 MA5 且板块内 3 只以上同步上涨，则次日有延续","invalidation":"收盘跌破 MA5","confidence":3,"verifyAt":"2026-12-26 收盘"}'
+   homehost stock record --draft '{"target":"银行板块 / 600036","expectation":"若明日放量站上 MA5 且板块内 3 只以上同步上涨，则次日有延续","invalidation":"收盘跌破 MA5","confidence":3,"verifyAt":"2026-12-26 收盘"}'
    ```
 
    PowerShell 里单引号内的 JSON 原样传递即可；JSON 里不要出现单引号。

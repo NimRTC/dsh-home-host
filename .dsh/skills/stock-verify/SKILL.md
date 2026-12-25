@@ -17,7 +17,7 @@ description: 次日回填股票复盘账本的验证结果。用户说「回填�
 1. **取草稿**（不带 `--confirm`，不写任何东西）：
 
    ```
-   homehost stock verify --member <成员名> --date <记录日 YYYY-MM-DD>
+   homehost stock verify --date <记录日 YYYY-MM-DD>
    ```
 
    要指定某一条就加 `--id EXP-YYYY-MM-DD-NN`；不加则取当天第一条待回填的。
@@ -36,7 +36,7 @@ description: 次日回填股票复盘账本的验证结果。用户说「回填�
 4. **落盘**：
 
    ```
-   homehost stock verify --member <成员名> --date <记录日> --confirm --id <exp-id> --result 未命中 --attribution 板块节奏错 --note "缩量，板块同步不足"
+   homehost stock verify --date <记录日> --confirm --id <exp-id> --result 未命中 --attribution 板块节奏错 --note "缩量，板块同步不足"
    ```
 
 5. **回报**：说清哪一条、结果与归因已写入，以及还有几条待回填（再跑一次不带 `--confirm` 的 draft 即可看到下一条）。
