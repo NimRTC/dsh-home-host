@@ -1,0 +1,18 @@
+﻿{
+    "publishConfig":  {
+                          "access":  "public"
+                      },
+    "description":  "DSH stock review ledger plugin: post-close expectations, next-day verification, confidence calibration. Name reserved; first release in development.",
+    "homepage":  "https://github.com/NimRTC/dsh-stock-fupan",
+    "version":  "0.0.0",
+    "bugs":  {
+                 "url":  "https://github.com/NimRTC/dsh-stock-fupan/issues"
+             },
+    "name":  "dsh-stock-fupan",
+    "main":  "index.js",
+    "repository":  {
+                       "type":  "git",
+                       "url":  "git+https://github.com/NimRTC/dsh-stock-fupan.git"
+                   },
+    "license":  "MIT"
+}
