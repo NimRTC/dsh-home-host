@@ -14,7 +14,7 @@
 骨架测试全绿后才进入下述账本流程；骨架验收即多成员隔离验收，不是「以后再补」。
 
 - [ ] 定版台账模板与归因 taxonomy（五选一）
-- [ ] 盘后记录 skill 与次日回填 skill（DSH 插件薄壳追问/编排，CLI 落盘与回填）
+- [x] 盘后记录 skill 与次日回填 skill（DSH 插件薄壳追问/编排，CLI 落盘与回填；契约见 [05-dsh-shell.md](05-dsh-shell.md)）
 - [x] 周报生成脚本（`homehost stock report`）
 - [ ] 连续 5 个交易日真实填写（本人 dogfood）
 
