@@ -1,0 +1,9 @@
+# DSH bundle patch: 把 dsh-home-host 挂进 profile 的插件树。
+# 行式 insert，字段与 @deepseek-ai/dsh-base/cordis.patch.yml 保持一致。
+- insert:
+    - id: homehost
+      name: 'dsh-home-host/plugin.js'
+      config:
+        # 薄壳只负责把话接到 CLI，数据一律落在成员数据目录。
+        # 目前为空：插件本体尚未注册工具，见 docs/05-dsh-shell.md 的补齐顺序。
+        cli: 'homehost'

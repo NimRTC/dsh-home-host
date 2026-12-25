@@ -38,19 +38,29 @@
 CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问，不得篡改用户原始表述来「跑通」。
 取数失败一律呈现为「取不到」，禁止用记忆价、估算价或猜测值填充。
 
-## 尚未完成：bundle 与安装
+## bundle：已实装，插件本体仍是空壳
 
 真正的「插件包」形态是一个 npm 包，在 `package.json` 里声明
 `"dsh": { "bundle": { "patch": "./cordis.patch.yml" } }`，由
 `dsh plugin --profile <name> add <包名>` 装进 profile 的 `node_modules` 并对账进 bundles 列表。
-插件的运行时代码形如 `export const name` / `export const inject` / `export async function apply(ctx, config)`。
 
-这一步**暂缓**，原因很具体：本机没有安装 `dsh`（`Get-Command dsh` 为空，也没有 `$DSH_HOME`），
-写出来的 `cordis.patch.yml` 无法对账、无法验证，属于「看起来完整但装不上」的假交付。
-等有 DSH 运行环境后，按以下顺序补：
+本仓库已按此形态提交：`cordis.patch.yml` 用行式 `insert` 挂一行 `id: homehost`，
+`name: 'dsh-home-host/plugin.js'`；`plugin.js` 导出 `{ name, apply }`。
 
-1. 先只做 `apply(ctx)` 里注册一个命令/工具，确认能在真实会话里被调用；
-2. 再补 `cordis.patch.yml` 与 `dsh.bundle` 声明，用 `dsh plugin --profile add` 实装一次；
-3. 最后才把上面的 skill 打包进 bundle，避免两份触发词漂移。
+**2026-12-25 实装机验**（DSH `0.3.0-rc.4`，装在 `D:\Tools\dsh`，`DSH_HOME=D:\Tools\dsh\home`）：
+
+- `dsh --profile headless --dump-config` 的末尾出现 `# == dsh-home-host` 段，我们的行被正确组合进插件树；
+- `dsh plugin --profile headless list` 列出 `dsh-home-host@file:...`；
+- 空跑 `dsh --profile headless` 不再报 `1 entry did not activate`，即插件被真正激活。
+
+踩过两个坑，写在这里省下一次排查：
+
+1. **`package.json` 带 UTF-8 BOM 会被拒装**，报 `SyntaxError: Unexpected token '﻿'`。dsh 对包描述做严格 JSON 校验，仓库里的 JSON 一律存无 BOM 的 UTF-8。
+2. **`apply()` 不能返回普通对象**：cordis 把返回值当 effect（Disposable），返回 `{...}` 会得到 `TypeError: Invalid effect`，插件被标记 `did not activate`。要么不返回，要么返回真正的 disposer。
+
+插件本体目前**只保证能被加载，不注册任何工具**——这是有意留的空壳，避免用「看起来完整但没功能」的代码充数。剩余两步：
+
+1. 在 `apply(ctx)` 里把 `homehost record|verify|report` 包成结构化工具，确认能在真实会话里被调用（需先定 tools API 的调用形态）；
+2. 再把三个 skill 打包进 bundle，避免两份触发词漂移。
 
 在此之前，三个 skill 可以直接放进任意项目的 `.dsh/skills/`，或由编辑器/代理按同一份文本执行。

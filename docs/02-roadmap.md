@@ -13,7 +13,7 @@
 
 骨架测试全绿后才进入下述账本流程；骨架验收即多成员隔离验收，不是「以后再补」。
 
-- [ ] 定版台账模板与归因 taxonomy（五选一）
+- [x] 定版台账模板与归因 taxonomy（五选一）
 - [x] 盘后记录 skill 与次日回填 skill（DSH 插件薄壳追问/编排，CLI 落盘与回填；契约见 [05-dsh-shell.md](05-dsh-shell.md)）
 - [x] 周报生成脚本（`homehost stock report`）
 - [ ] 连续 5 个交易日真实填写（本人 dogfood）
@@ -24,6 +24,7 @@
 
 - [ ] README 与脱敏示例周报（只给统计表，不给真实持仓与标的原文可选脱敏）
 - [ ] 安装说明：DSH 插件安装命令、数据源配置（免费源默认即可跑）
+- [x] bundle 形态落地与实装验证（`dsh.bundle.patch` + `cordis.patch.yml`，`dsh plugin add` 装进 profile 并激活；插件本体仍为空壳，见 [05-dsh-shell.md](05-dsh-shell.md)）
 - [ ] 示例台账文件（虚构标的，演示格式）
 - [ ] GitHub 仓库发布：`dsh-home-host`（原 `dsh-stock-fupan` 改名，股票复盘为首个应用，入口 `homehost stock …`）
 
