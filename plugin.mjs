@@ -36,7 +36,7 @@ const RESULT_SCHEMA = {
  * @returns {string[]} homehost 的子命令与开关。
  */
 export function buildArgv(args) {
-  const { command, member, date, id, draft, save, from, resolve, confirm } = args;
+  const { command, member, date, id, draft, save, from, resolve, confirm, log } = args;
   const argv = ['stock', command, '--member', member];
 
   if (command === 'record') {
@@ -55,6 +55,9 @@ export function buildArgv(args) {
   if (command === 'report' && save === true) argv.push('--save');
   if (command === 'month' && date !== undefined) argv.push('--date', date);
   if (command === 'month' && save === true) argv.push('--save');
+
+  if (command === 'remind' && date !== undefined) argv.push('--date', date);
+  if (command === 'remind' && log === true) argv.push('--log');
 
   if (command === 'import') {
     if (from === undefined) {
@@ -123,13 +126,15 @@ export async function apply(ctx) {
       parameters: {
         command: {
           type: 'string',
-          enum: ['record', 'verify', 'report', 'month', 'import'],
+          enum: ['record', 'verify', 'report', 'month', 'import', 'remind'],
           required: true,
           description:
             'record = write today\'s expectation; verify = build the backfill draft for one entry (no --confirm); ' +
             'report = render the natural-week report (Mon–Sun); month = render the natural-month report with ' +
             'per-setup hit rates; import = dry-run a one-way import from dsh-stock-panel (no --confirm, so ' +
-            'nothing is written; the user confirms with the CLI).',
+            'nothing is written; the user confirms with the CLI); remind = post-close check for a trading day ' +
+            '(is it a trading day, has today been recorded, what is due for backfill) — it never generates or ' +
+            'writes an expectation, it only tells the user what to do next.',
         },
         member: {
           type: 'string',
@@ -178,6 +183,12 @@ export async function apply(ctx) {
             'import only. Path to a JSON object {"<source id or #index>": {confidence, expectation, ' +
             'invalidation, setup, verifyAt}} carrying the human judgement for blocked rows. When the source is a ' +
             'screenshot, write the rows you read into this shape — never invent confidence or type labels.',
+        },
+        log: {
+          type: 'boolean',
+          description:
+            'remind only. Append one line to <member>/stock/reminders/YYYY-MM.log when the reminder actually ' +
+            'fires, so a scheduled run leaves an auditable trace. Silence stays silent.',
         },
       },
       output: {

@@ -55,9 +55,22 @@ node bin/homehost.js stock month  --date 2026-12-25 --save
 node bin/homehost.js stock import --from D:\panel\snapshot.json
 node bin/homehost.js stock import --from D:\panel\snapshot.json --resolve D:\panel\resolve.json
 node bin/homehost.js stock import --from D:\panel\snapshot.json --resolve D:\panel\resolve.json --confirm
+
+# 7) 工作日盘后提醒（只判断该做什么，不生成预期）
+node bin/homehost.js stock remind            # 今天要不要复盘、哪几条到期/逾期
+node bin/homehost.js stock remind --log      # 定时任务用：真提醒时留一行审计
 ```
 
 导入为什么默认干跑：`dsh-stock-panel` 的清单里**没有把握分**，`scenario` 也是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行 `- 来源: dsh-stock-panel`，预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
+
+盘后提醒由 CLI 判断，不由定时器判断——定时器只负责到点跑一条命令：
+
+```powershell
+pwsh -File scripts\reminder-windows.ps1 -Member alice -DryRun   # 先看会注册什么
+pwsh -File scripts\reminder-windows.ps1 -Member alice           # 周一至周五 15:10
+```
+
+非交易日会安静退出（但有欠账仍会说出来），没到收盘不发；Linux 上换成 crontab 的同一条命令即可（见 [docs/05](docs/05-dsh-shell.md)）。
 
 `--setup` 是可选的打法标签，五类固定：`趋势跟随` / `事件驱动` / `超跌反弹` / `板块轮动` / `逆势防守`；不写记「未标注」。它只用于月报分组，写非法值会被拒绝（防止自由文本把统计切碎）。
 
@@ -115,7 +128,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 
 ## 当前状态
 
-平台内核、账本 MVP、月报与面板导入已实装并有测试覆盖（`npm test`，54 项；CI 跑 Ubuntu + Windows 双平台）：
+平台内核、账本 MVP、月报、面板导入与盘后提醒已实装并有测试覆盖（`npm test`，62 项；CI 跑 Ubuntu + Windows 双平台）：
 
 | 能力 | 状态 | 落点 |
 |---|---|---|
@@ -131,7 +144,8 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 面板清单导入（`ReviewSnapshot` JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；条目带 `- 来源:` 行，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
-| 工作日盘后提醒、Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 2–3 |
+| 工作日盘后提醒（交易日/已记/到期/逾期由 CLI 判断，`scripts/reminder-windows.ps1` 只负责到点触发；不生成预期） | 已实现 | `src/apps/stock/remind.js`、`.dsh/skills/stock-reminder` |
+| Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 3 |
 
 ## 明确不做（红线）
 

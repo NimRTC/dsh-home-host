@@ -47,6 +47,7 @@ function help() {
     '  homehost stock month [--date <d>] [--save]   # natural-month report by setup type',
     '  homehost stock import --from <file.json|csv> [--resolve <file.json>] [--date <d>]',
     '                        # 单向导入 dsh-stock-panel 次日预期清单；默认干跑，--confirm 才落盘',
+    '  homehost stock remind [--date <d>] [--log]   # 工作日盘后提醒（只判断，不生成预期）',
     '',
     'Identity: every command acts as the logged-in member (see `member login`) or as',
     '          `--member <name> --pin <pin>` given inline. `--member` alone is not a credential.',
@@ -134,7 +135,7 @@ async function run(argv) {
   if (group === 'stock') {
     const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
     const t = tenant.loadTenant(home, m, 'stock');
-    if (!sub) throw new Error(`usage: homehost stock record|verify|report|month|import\n${help()}`);
+    if (!sub) throw new Error(`usage: homehost stock record|verify|report|month|import|remind\n${help()}`);
     policy.assertCommand(t, sub);
     const result = await stockApp.run({ command: sub, member: m, home, tenant: t, flags, rest });
     return { code: 0, output: JSON.stringify(result) };

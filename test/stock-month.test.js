@@ -63,7 +63,7 @@ test('legacy tenant without month is refused until app upgrade --confirm', async
   const dry = JSON.parse((await run(['app', 'upgrade', 'stock', ...base])).output);
   assert.equal(dry.changed, true);
   assert.equal(dry.applied, false);
-  assert.deepEqual(dry.added.commands, ['month', 'import']);
+  assert.deepEqual(dry.added.commands, ['month', 'import', 'remind']);
   assert.deepEqual(dry.added.contextTasks, ['month']);
   // 干跑不落盘
   await assert.rejects(() => run(['stock', 'month', ...base]), /capability denied/);

@@ -407,6 +407,7 @@ module.exports = {
   weekRange,
   monthRange,
   summarize,
+  loadCalendar,
   setupBuckets,
   renderReport,
   renderMonthReport,

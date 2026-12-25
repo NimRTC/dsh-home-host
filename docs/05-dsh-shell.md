@@ -11,7 +11,8 @@
 ├── stock-verify/SKILL.md          次日回填
 ├── stock-weekly-report/SKILL.md   自然周周报
 ├── stock-monthly-report/SKILL.md  自然月月报
-└── stock-import/SKILL.md          面板清单导入（单向）
+├── stock-import/SKILL.md          面板清单导入（单向）
+└── stock-reminder/SKILL.md        工作日盘后提醒
 ```
 
 - `SKILL.md` 以 YAML frontmatter 开头，至少含 `name`（kebab-case，须与目录名一致）与 `description`。
@@ -27,6 +28,7 @@
 | `stock-record` | 写复盘 / 记一条预期 / 今天的判断记一下 | `homehost stock record [--member <m>] --draft '<json>'` |
 | `stock-verify` | 回填 / 昨天那条怎么样 / 这条算命中吗 | `homehost stock verify [--member <m>] --date <d>` → 人确认后 `--confirm --id … --result … --attribution …` |
 | `stock-weekly-report` | 周报 / 这周复盘情况 / 把握分有没有用 | `homehost stock report [--member <m>] [--date <d>] [--save]` |
+| `stock-reminder` | 今天要复盘吗 / 盘后提醒 / 该回填什么 | `homehost stock remind [--date <d>] [--log]` |
 | `stock-import` | 导入面板清单 / 把 panel 的预期导进来 | `homehost stock import --from <json\|csv> [--resolve <json>] [--confirm]`（默认干跑） |
 | `stock-monthly-report` | 月报 / 哪种类型胜率高 / 按打法统计一下 | `homehost stock month [--member <m>] [--date <d>] [--save]`（旧租户先 `homehost app upgrade stock --confirm`） |
 
@@ -56,7 +58,7 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 本仓库已按此形态提交：`cordis.patch.yml` 用行式 `insert` 挂一行 `id: homehost`、
 `name: 'dsh-home-host/plugin.mjs'`；`plugin.mjs` 导出 `{ name, inject, apply }`。
 
-`plugin.mjs` 注册一个工具 `homehost_stock`，参数是 `command`（record/verify/report/month/import，必填）、
+`plugin.mjs` 注册一个工具 `homehost_stock`，参数是 `command`（record/verify/report/month/import/remind，必填）、
 `member`（必填，仅作断言：必须是当前登录成员，CLI 会比对，不一致即拒）、`draft`（record 用，可含 `setup` 类型标签）、`date`、`id`、`save`。
 它只做一件事：把结构化参数翻成 CLI 的 argv，再原样回传 CLI 的 stdout/stderr 与退出码。
 三条硬规矩因此是结构性成立的：

@@ -6,6 +6,7 @@ const ledger = require('./ledger');
 const quotes = require('./quotes');
 const weeklyReport = require('./report');
 const importer = require('./importer');
+const reminder = require('./remind');
 const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP } = require('./taxonomy');
 
 const APP = 'stock';
@@ -18,7 +19,7 @@ const manifest = {
     // that the app stays inside this list; picking a provider is an app detail.
     dataSources: ['tencent', 'eastmoney', 'akshare'],
     network: ['public-quotes'],
-    commands: ['record', 'verify', 'report', 'month', 'import'],
+    commands: ['record', 'verify', 'report', 'month', 'import', 'remind'],
   },
   contextProviders: {
     record: ['draft'],
@@ -275,6 +276,15 @@ async function importList({ home, member, flags = {} }) {
   return { app: APP, command: 'import', ...result };
 }
 
+/** 阶段 2：工作日盘后提醒。只判断与提醒，不生成也不写任何预期。 */
+async function remind({ home, member, tenant, flags = {}, deps = {}, now = new Date() }) {
+  const date = flags.date ? assertDate(String(flags.date), 'date') : null;
+  return reminder.buildReminder({
+    home, member, tenant, date, now, deps,
+    log: flags.log === true || flags.log === 'true',
+  });
+}
+
 function draftFromFlags(flags) {  if (flags.draft) {
     if (flags.draft === true) throw new Error('--draft 需要一个 JSON 字符串');
     try {
@@ -309,12 +319,13 @@ async function run(ctx) {
   if (command === 'report') return report(ctx);
   if (command === 'month') return month(ctx);
   if (command === 'import') return importList({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
+  if (command === 'remind') return remind(ctx);
   return runPlaceholder({ command });
 }
 
 module.exports = {
   manifest,
-  commands: ['record', 'verify', 'report', 'month', 'import'],
+  commands: ['record', 'verify', 'report', 'month', 'import', 'remind'],
   results: RESULTS,
   attributions: ATTRIBUTIONS,
   setups: SETUPS,
@@ -325,6 +336,7 @@ module.exports = {
   report,
   month,
   importList,
+  remind,
   normalizeDraft,
   checkExpectation,
   ledgerFile: ledger.ledgerPath,
