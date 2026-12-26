@@ -6,7 +6,9 @@
 
 ## 目录结构
 
-数据根由 `--home` / `HOMEHOST_HOME` 指定，缺省项目下 `data/`，布局 `data/<member>/<app>/`（路径一律 `path.join` 拼接）：
+数据根由 `--home` / `HOMEHOST_HOME` 指定，缺省项目下 `data/`，布局 `data/<member>/<app>/`（路径一律 `path.join` 拼接）。
+
+生产使用建议把数据根放在仓库之外（例：`D:\dsh-data`）：`./data` 会随重新 clone / 切换工作区消失，而账本是不可再生资产。计划任务里的 `-DataHome` 必须与之一致，否则定时器读的是另一份空账本。
 
 ```text
 data/

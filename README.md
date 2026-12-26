@@ -87,6 +87,8 @@ node bin/homehost.js app upgrade stock --confirm  # 落盘；只加不减，撤�
 
 数据根目录默认 `./data`，可用 `--home <dir>` 或 `HOMEHOST_HOME` 指定；`HOMEHOST_OFFLINE=1` 让所有取数显式失败而不是偷偷联网。
 
+**真用起来请把数据根指到仓库外**（如 `D:\dsh-data`）：账本不该和代码同生共死——重新 clone、切分支、清理工作区都会顺手带走 `./data`。计划任务注册时传的 `-DataHome` 要和这里一致。
+
 ### 装进 DSH（插件薄壳）
 
 CLI 是核心，DSH 侧只装一层薄壳（注册 `homehost_stock` 工具，不写文件）：
