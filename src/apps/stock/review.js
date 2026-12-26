@@ -229,7 +229,7 @@ function render({ date, rows, summary, fillsWarning, positions }) {
     out.push('');
   }
 
-  out.push('## 4. 持仓快照（短线仓：止损位置与 10 日时限）', '');
+  out.push('## 4. 持仓快照（短线仓：止损位置与时限，时限按这一仓登记）', '');
   if (!positions || positions.length === 0) {
     out.push('按已登记的成交滚算，当前没有未平掉的持仓。', '');
   } else {
@@ -245,19 +245,27 @@ function render({ date, rows, summary, fillsWarning, positions }) {
         : `${p.peakGain >= 0 ? '+' : ''}${(p.peakGain * 100).toFixed(1)}%`;
       const limit = p.hold === '短线'
         ? (p.due
-          ? `已满 ${R2_MAX_HOLD_DAYS} 日：有启动迹象→写观察续期，没有→放弃`
-          : (p.heldDays ? `还剩 ${Math.max(R2_MAX_HOLD_DAYS - p.heldDays, 0)} 日` : '—'))
+          ? `已满 ${p.limitDays} 日：有启动迹象→写观察续期，没有→放弃`
+          : (p.heldDays
+            ? `还剩 ${Math.max(p.limitDays - p.heldDays, 0)} 日${p.limitDays === R2_MAX_HOLD_DAYS ? '' : `（${p.limitDays} 个交易日内不盈利即止损）`}`
+            : '—'))
         : '—（未写持仓性质）';
       const be = p.gaveBack ? '｜**已吐出全部浮盈**（R4）' : '';
-      out.push(`| ${p.target} | ${p.qty} | ${p.avgCost} | ${p.firstDate} | ${p.heldDays || '—'}${p.error ? '（取数失败）' : ''} | ${p.hold || '—'} | ${p.stop === null ? '—' : p.stop} | ${p.lastClose === null ? '—' : p.lastClose} | ${now} | ${peak} | ${dist} | ${limit}${be} |`);
+      const waive = p.waiveStop ? '｜本人已声明等解套，止损只作参考' : '';
+      out.push(`| ${p.target} | ${p.qty} | ${p.avgCost} | ${p.firstDate} | ${p.heldDays || '—'}${p.error ? '（取数失败）' : ''} | ${p.hold || '—'} | ${p.stop === null ? '—' : p.stop} | ${p.lastClose === null ? '—' : p.lastClose} | ${now} | ${peak} | ${dist} | ${limit}${be}${waive} |`);
     }
     out.push('');
     out.push('止损线按**本仓买入均价**算（不是当日均价），持有交易日从本仓第一笔买入算起。');
     out.push('「区间最高浮盈」取**建仓次日起**盘中最高价对本仓均价（建仓当日的最高价可能出现在你买入之前，算进去是假浮盈）；「当前盈亏」取最新收盘对本仓均价。');
-    const gaveBacks = positions.filter((p) => p.gaveBack);
+    const gaveBacks = positions.filter((p) => p.gaveBack && !p.waiveStop);
     if (gaveBacks.length) {
       out.push('');
       out.push(`**R4 保本退出（本次触发 ${gaveBacks.length} 只）**：${gaveBacks.map((p) => `${p.target} 最高浮盈 ${(p.peakGain * 100).toFixed(1)}% → 现在 ${(p.nowGain * 100).toFixed(1)}%`).join('；')}。按你自己定的口径，盈利的票最差也要在成本线（本仓均价 ${gaveBacks.map((p) => p.avgCost).join(' / ')}）出掉，不许从浮盈拿到亏损。这里只报位置，不替你下单。`);
+    }
+    const waived = positions.filter((p) => p.waiveStop);
+    if (waived.length) {
+      out.push('');
+      out.push(`**本人已声明「等解套」的仓（${waived.length} 只，不再当新触发重复计数）**：${waived.map((p) => `${p.target}${p.gaveBack ? ` 最高浮盈 ${(p.peakGain * 100).toFixed(1)}% → 现在 ${(p.nowGain * 100).toFixed(1)}%` : ''}`).join('；')}。这是你本人给这仓的例外，止损数与 R4 只作参考；账本照记位置，不替你改主意。`);
     }
     out.push('');
   }
@@ -268,6 +276,8 @@ function render({ date, rows, summary, fillsWarning, positions }) {
   out.push(`- **样本**：可判笔数 < ${MIN_SAMPLE} 时只记数，不下结论。`);
   out.push('- **日内T**：同一标的当日买卖数量相等、净仓位不变时单独成类，按卖价 vs 买价判「降成本 / 抬成本」，不等 T+1；数量不等的买卖不算纯 T，按方向归类。');
   out.push('- **持仓性质**：计划里写了 `短线` 的，止损线 = 成交均价 × (1 - 4%)，每行都报这一次的位置（离止损多远 / 已触及），只报位置不替你决定卖不卖。');
+  out.push('- **时限**：短线默认 10 个交易日；登记时用 `--days` 可给个别仓更短的时限（科创50ETF = 3 个交易日，3 日内不能盈利即按止损处理）。到期的提示照报「已满 N 日」。');
+  out.push('- **等解套声明**：登记时 `--waive-stop` 表示你本人已决定这仓不止损、等解套；行内标出来，R4 不再当新触发重复计数，位置照报。');
   out.push('- **R4 保本退出**：建仓次日以来盘中出现过浮盈（最高价 > 本仓均价），之后收盘却跌回均价以下，就记「已吐出全部浮盈」。这是你自己定的下限：盈利的票最差也在成本线出掉，不许从浮盈拿到亏损。只报事实，不替你下单。');
   return `${out.join('\n')}\n`;
 }
@@ -284,6 +294,10 @@ async function buildPositions({ holdings, plans, holds = new Map(), series, poli
     const entry = holds.get(h.code) || null;
     const hold = entry ? entry.hold : (plan ? plan.hold : null);
     const holdNote = entry && entry.note ? entry.note : null;
+    // 时限跟着这一仓走：短线默认 10 个交易日，个别票本人给得更短（科创50ETF 只给 3 天）
+    const limitDays = entry && entry.timeLimitDays ? entry.timeLimitDays : R2_MAX_HOLD_DAYS;
+    // 本人已明确「不止损、等解套」：位置照报，但行内标出来，不再当新触发重复计数
+    const waiveStop = !!(entry && entry.waiveStop);
     let s = series.get(h.code);
     if (!s && !policyError) {
       try {
@@ -322,7 +336,9 @@ async function buildPositions({ holdings, plans, holds = new Map(), series, poli
       stop,
       lastClose,
       distance: stop && lastClose ? lastClose / stop - 1 : null,
-      due: hold === '短线' && bars.length >= R2_MAX_HOLD_DAYS,
+      due: hold === '短线' && bars.length >= limitDays,
+      limitDays,
+      waiveStop,
       peakHigh,
       peakGain,
       nowGain,

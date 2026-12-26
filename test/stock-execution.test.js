@@ -297,3 +297,52 @@ test('持仓登记：没有计划条目也能给止损线；改主意覆盖而�
   // 非法值必须拒
   assert.throws(() => stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '688783', hold: '短打' } }), /持仓性质必须是/);
 });
+
+test('时限可以按仓给得更短（科创50ETF 3 日）；声明等解套后 R4 不再当新触发重复计数', async (t) => {
+  const home = setup(t, 'homehost-days-');
+  addFills(home, '2026-12-21', [
+    { time: '09:31:00', symbol: '588060', name: '科创50ETF广发', side: 'buy', price: 0.788, qty: 50000 },
+  ]);
+  const days = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-25'];
+  const bars = days.map((d, i) => bar(d, i === days.length - 1 ? 0.784 : 0.788));
+
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '588060', hold: '短线', days: '3', note: '不做T，3 日不盈利就止损' } });
+  const listed = stockApp.positionCmd({ home, member: 'alice', flags: {} });
+  assert.equal(listed.positions[0].timeLimitDays, 3);
+
+  // 默认 10 日：第 4 个交易日还不到期
+  let res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh588060: bars }) },
+  });
+  assert.equal(res.positions[0].limitDays, 3);
+  assert.equal(res.positions[0].due, true, '给了 3 日时限，第 3 个交易日以后就该报到期');
+  assert.match(res.markdown, /已满 3 日/);
+
+  // 等解套声明：R4 段不再把它列为新触发，行内标出来
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '588060', 'waive-stop': true } });
+  // 造一段「曾经浮盈、现在亏」的走势：次日盘中冲高、随后收盘跌回均价下方
+  const bars2 = [['2026-12-21', 0.788, 0.788, 0.788, 0.788, 10000],
+    ['2026-12-22', 0.80, 0.82, 0.83, 0.79, 10000],
+    ['2026-12-23', 0.80, 0.79, 0.80, 0.78, 10000],
+    ['2026-12-25', 0.79, 0.784, 0.79, 0.78, 10000]];
+  res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh588060: bars2 }) },
+  });
+  const p = res.positions[0];
+  assert.equal(p.gaveBack, true, '最高价 0.83 高过均价，收盘 0.784 跌回均价下方');
+  assert.equal(p.waiveStop, true);
+  assert.match(res.markdown, /本人已声明等解套/);
+  assert.match(res.markdown, /不再当新触发重复计数/);
+
+  // 撤销等解套：回到正常 R4 提示
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '588060', 'waive-stop': 'false' } });
+  res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh588060: bars2 }) },
+  });
+  assert.equal(res.positions[0].waiveStop, false);
+  assert.match(res.markdown, /R4 保本退出（本次触发 1 只）/);
+  assert.throws(() => stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '588060', days: '0' } }), /时限要是/);
+});

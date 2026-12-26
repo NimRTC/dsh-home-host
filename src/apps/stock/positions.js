@@ -38,11 +38,23 @@ function readPositions(home, member) {
   return map;
 }
 
-/** 登记 / 改一只票的持仓性质。hold 传 null 表示撤销登记。 */
-function writePosition({ home, member, code, hold, note = null }) {
+/**
+ * 登记 / 改一只票的持仓性质。hold 传 null 表示撤销登记（整条清掉）。
+ *
+ * 三个字段都可以单独改，没传的沿用原值：
+ * - hold：短线 / 长线 / 底仓做T
+ * - timeLimitDays：这一仓的时限（短线默认 10 个交易日，个别票可以更短，比如 ETF 只给 3 天）
+ * - waiveStop：本人已明确「不止损、等解套」。这不是把规则改掉，是承认这仓主动放弃了
+ *   止损侧的下限，复盘照报位置，但行内标出来、不再当成新触发重复计数。
+ */
+function writePosition({ home, member, code, hold, note, timeLimitDays, waiveStop }) {
   if (!/^\d{6}$/.test(String(code || ''))) throw new Error(`代码要是 6 位数字，收到「${code}」`);
-  if (hold !== null && !HOLD_KINDS.includes(hold)) {
+  if (hold !== null && hold !== undefined && !HOLD_KINDS.includes(hold)) {
     throw new Error(`持仓性质必须是 ${HOLD_KINDS.join(' / ')}，收到「${hold}」`);
+  }
+  if (timeLimitDays !== undefined && timeLimitDays !== null) {
+    const n = Number(timeLimitDays);
+    if (!Number.isInteger(n) || n < 1 || n > 60) throw new Error(`时限要是 1~60 之间的整数交易日，收到「${timeLimitDays}」`);
   }
   const file = filePath(home, member);
   let data = { positions: {} };
@@ -55,8 +67,24 @@ function writePosition({ home, member, code, hold, note = null }) {
     data.positions = data.positions || {};
   }
   const now = new Date().toISOString();
-  if (hold === null) delete data.positions[code];
-  else data.positions[code] = { hold, note, updatedAt: now };
+  if (hold === null) {
+    delete data.positions[code];
+  } else {
+    const prev = data.positions[code] || {};
+    const next = { ...prev };
+    if (hold !== undefined) next.hold = hold;
+    if (!HOLD_KINDS.includes(next.hold)) {
+      throw new Error(`这一仓还没登记过持仓性质：先传 --hold 短线 / 长线 / 底仓做T`);
+    }
+    if (note !== undefined) next.note = note;
+    if (note === undefined && prev.note === undefined) next.note = null;
+    if (timeLimitDays === null) delete next.timeLimitDays;
+    else if (timeLimitDays !== undefined) next.timeLimitDays = Number(timeLimitDays);
+    if (waiveStop === false) delete next.waiveStop;
+    else if (waiveStop === true) next.waiveStop = true;
+    next.updatedAt = now;
+    data.positions[code] = next;
+  }
   data.updatedAt = now;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeJsonAtomic(file, data);

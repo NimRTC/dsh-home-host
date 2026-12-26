@@ -332,25 +332,36 @@ function positionCmd({ home, member, flags = {} }) {
       command: 'position',
       status: 'ok',
       positions: [...map.entries()].map(([c, row]) => ({ code: c, ...row })),
-      hint: '登记：stock position --symbol 603893 --hold 短线 [--note 一句话]；撤销：--hold none',
+      hint: '登记：stock position --symbol 603893 --hold 短线 [--note 一句话] [--days 3]；声明等解套：--waive-stop；撤销：--hold none',
     };
   }
   const raw = flags.hold;
-  if (!raw || raw === true) throw new Error('--hold 需要 短线 / 长线 / 底仓做T（撤销用 none）');
-  const hold = String(raw) === 'none' ? null : String(raw);
+  const hasDays = flags.days !== undefined;
+  const hasWaive = flags['waive-stop'] !== undefined || flags.waiveStop !== undefined;
+  const rawWaive = flags['waive-stop'] !== undefined ? flags['waive-stop'] : flags.waiveStop;
+  // 只改时限 / 只声明等解套时不必重传 --hold：沿用已登记的性质
+  if (!hasDays && !hasWaive && (!raw || raw === true)) {
+    throw new Error('--hold 需要 短线 / 长线 / 底仓做T（撤销用 none）；只改时限用 --days，声明等解套用 --waive-stop');
+  }
+  const hold = raw === undefined || raw === true ? undefined : (String(raw) === 'none' ? null : String(raw));
+  const waiveStop = rawWaive === undefined ? undefined : !(rawWaive === false || rawWaive === 'false' || rawWaive === 'no');
   const written = positionsStore.writePosition({
     home,
     member,
     code: String(code).replace(/\D/g, '').slice(-6),
     hold,
-    note: flags.note && flags.note !== true ? String(flags.note) : null,
+    note: flags.note && flags.note !== true ? String(flags.note) : undefined,
+    timeLimitDays: hasDays ? Number(flags.days) : undefined,
+    waiveStop,
   });
   return {
     app: APP,
     command: 'position',
     status: hold === null ? 'cleared' : 'saved',
     code: String(code).replace(/\D/g, '').slice(-6),
-    hold,
+    hold: hold === undefined ? null : hold,
+    timeLimitDays: hasDays ? Number(flags.days) : null,
+    waiveStop: waiveStop === true,
     file: written.file,
     positions: Object.entries(written.positions).map(([c, row]) => ({ code: c, ...row })),
   };
