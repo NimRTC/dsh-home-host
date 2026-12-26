@@ -136,7 +136,7 @@ test('record: 持仓性质三值可选，非法值被拒；短打票跌到 -4% �
   const row = res.rows.find((r) => r.code === '688783');
   assert.equal(row.category, 'planned-executed');
   assert.equal(row.hold, '短线');
-  assert.match(row.note, /已触及你定的 -4% 止损线/);
+  assert.match(row.note, /已触及你定的 -4% 止损线 13\.58/);
   assert.match(row.note, /持仓性质: 短线/);
 });
 
@@ -177,4 +177,40 @@ test('周报：并入「计划内执行 / 临时单 / 日内T」与胜率，没�
   });
   assert.equal(out2.execution.days.length, 0);
   assert.match(out2.markdown, /本周没有登记任何成交，无法评估/);
+});
+
+test('持仓快照：止损线按本仓买入均价算，持有满 10 个交易日就报到期限', async (t) => {
+  const home = setup(t, 'homehost-pos-');
+  stockApp.record({
+    home, member: 'alice', date: '2026-12-10',
+    draft: {
+      target: '西安奕材（688783）', setup: '超跌反弹', action: '加仓', why: '跟踪过，跌破 15 安全边际够',
+      hold: '短线', expectation: '若 10 个交易日内站回 15 上方则视为买点成立',
+      invalidation: '成交均价 -4% 止损', confidence: 3, verifyAt: '2026-12-24 收盘',
+    },
+  });
+  addFills(home, '2026-12-10', [{ time: '10:00:00', symbol: '688783', name: '西安奕材', side: 'buy', price: 14.15, qty: 1000 }]);
+  addFills(home, '2026-12-11', [{ time: '13:54:07', symbol: '688783', name: '西安奕材', side: 'buy', price: 13.64, qty: 1000 }]);
+
+  const days = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-15', '2026-12-16', '2026-12-17',
+    '2026-12-18', '2026-12-19', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'];
+  // 最后一个成交日（12-11）之后还要有数据，review 才判得了 T+1
+  const bars = days.map((d, i) => bar(d, i === days.length - 1 ? 13.63 : 14.0));
+
+  const res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh688783: bars }) },
+  });
+
+  assert.equal(res.positions.length, 1);
+  const p = res.positions[0];
+  assert.equal(p.qty, 2000);
+  assert.equal(p.avgCost, 13.895);
+  assert.equal(p.stop, 13.34, '止损线按本仓均价 13.895 × 96%，不是当日价');
+  assert.equal(p.firstDate, '2026-12-10');
+  assert.equal(p.heldDays, 12);
+  assert.equal(p.due, true);
+  assert.match(res.markdown, /## 4\. 持仓快照/);
+  assert.match(res.markdown, /已满 10 日：有启动迹象→写观察续期，没有→放弃/);
+  assert.match(res.markdown, /\| 13\.34 \| 13\.63 \| \+2\.2% \|/);
 });

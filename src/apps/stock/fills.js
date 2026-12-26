@@ -215,6 +215,23 @@ function readFills(home, member, date) {
 }
 
 /**
+ * 全部交易日的成交，按日期升序拼成一条流。
+ * 持仓要从「这一仓什么时候建的」算起，单看某一天看不出天数与成本。
+ */
+function readAllFills(home, member) {
+  const dir = resolveMemberPath(home, member, APP, FILLS_DIR);
+  if (!fs.existsSync(dir)) return [];
+  const rows = [];
+  for (const name of fs.readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort()) {
+    const raw = fs.readFileSync(path.join(dir, name), 'utf8').trim();
+    if (!raw) continue;
+    const data = JSON.parse(raw);
+    for (const r of Array.isArray(data.rows) ? data.rows : []) rows.push({ ...r, date: r.date || name.slice(0, 10) });
+  }
+  return rows.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+}
+
+/**
  * 解析 + 校验 + 判重。干跑与落盘走同一份结果，不允许「干跑说 3 笔、落盘变 4 笔」。
  */
 function buildFills({ home, member, date, from, confirm = false, source = null }) {
@@ -348,6 +365,7 @@ module.exports = {
   SELL_WORDS,
   fillsPath,
   readFills,
+  readAllFills,
   buildFills,
   normalizeSide,
   normalizeRow,

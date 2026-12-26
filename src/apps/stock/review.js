@@ -24,6 +24,10 @@ const APP = 'stock';
 const PLAN_LOOKBACK_DAYS = 14;
 const RESULT_OFFSET = 1;
 const ADHOC_HORIZON = 3;
+// R2 时限（2026-12-27 本人定）：本仓第 10 个交易日到期，只看「有没有启动迹象」，不看涨没涨。
+const R2_MAX_HOLD_DAYS = 10;
+// 持仓一拿就是十几个自然日，找「这一仓的计划」要回看得比逐笔分类更远。
+const HOLD_LOOKBACK_DAYS = 60;
 const MIN_SAMPLE = 3;
 
 const CATEGORIES = {
@@ -41,8 +45,8 @@ function vwap(list) {
 }
 
 /** 计划：窗口内每只票只认最近一条（持仓计划往往是几天前写的）。 */
-function planMap(home, member, date) {
-  const from = addDays(date, -PLAN_LOOKBACK_DAYS);
+function planMap(home, member, date, lookbackDays = PLAN_LOOKBACK_DAYS) {
+  const from = addDays(date, -lookbackDays);
   const map = new Map();
   for (const entry of ledger.readRange(home, member, from, date)) {
     const code = codeFromSymbol(entry.target) || quotes.extractCode(entry.target);
@@ -134,6 +138,34 @@ function classify(plan, group) {
   return { category: 'adhoc', note: '' };
 }
 
+/**
+ * 持仓：把全部成交按标的滚成「这一仓」——净股数、买入均价、建仓日。
+ * 卖出只减股数，不改均价（均价永远是本仓买入的加权成本）。
+ */
+function holdingMap(allRows, date) {
+  const map = new Map();
+  for (const r of allRows) {
+    if (!r || !r.symbol || !r.date || r.date > date) continue;
+    const code = codeFromSymbol(r.symbol) || String(r.symbol);
+    const h = map.get(code) || { code, name: r.name || null, qty: 0, cost: 0, buyQty: 0, firstDate: null };
+    if (r.side === 'buy') {
+      h.qty += r.qty;
+      h.cost += r.price * r.qty;
+      h.buyQty += r.qty;
+      if (!h.firstDate) h.firstDate = r.date;
+      if (r.name) h.name = r.name;
+    } else if (r.side === 'sell') {
+      h.qty -= r.qty;
+    }
+    map.set(code, h);
+  }
+  const out = new Map();
+  for (const [code, h] of map) {
+    if (h.qty > 1e-6 && h.buyQty > 0) out.set(code, { ...h, avgCost: h.cost / h.buyQty });
+  }
+  return out;
+}
+
 /** 一笔的胜负：T+1 收盘（或第 N 根 K 线）对比成交均价。 */
 function judge({ side, price, bar, offset }) {
   if (!bar) return { outcome: 'pending', close: null, reason: `尚无第 ${offset} 个交易日收盘` };
@@ -156,7 +188,7 @@ function rate(decided) {
   return { win, lose, total: decided.length, value: decided.length ? win / decided.length : null };
 }
 
-function render({ date, rows, summary, fillsWarning }) {
+function render({ date, rows, summary, fillsWarning, positions }) {
   const out = [];
   out.push(`# 交易复盘 ${date}`, '');
   if (fillsWarning) out.push(`> ⚠ ${fillsWarning}`, '');
@@ -196,13 +228,74 @@ function render({ date, rows, summary, fillsWarning }) {
     out.push('');
   }
 
+  out.push('## 4. 持仓快照（短线仓：止损位置与 10 日时限）', '');
+  if (!positions || positions.length === 0) {
+    out.push('按已登记的成交滚算，当前没有未平掉的持仓。', '');
+  } else {
+    out.push('| 标的 | 净股数 | 买入均价 | 建仓日 | 持有交易日 | 持仓性质 | 止损线 | 最新收盘 | 距止损 | 时限 |');
+    out.push('|---|---|---|---|---|---|---|---|---|---|');
+    for (const p of positions) {
+      const dist = p.distance === null ? '—' : `${p.distance >= 0 ? '+' : ''}${(p.distance * 100).toFixed(1)}%`;
+      const limit = p.hold === '短线'
+        ? (p.due
+          ? `已满 ${R2_MAX_HOLD_DAYS} 日：有启动迹象→写观察续期，没有→放弃`
+          : (p.heldDays ? `还剩 ${Math.max(R2_MAX_HOLD_DAYS - p.heldDays, 0)} 日` : '—'))
+        : '—（未写持仓性质）';
+      out.push(`| ${p.target} | ${p.qty} | ${p.avgCost} | ${p.firstDate} | ${p.heldDays || '—'}${p.error ? '（取数失败）' : ''} | ${p.hold || '—'} | ${p.stop === null ? '—' : p.stop} | ${p.lastClose === null ? '—' : p.lastClose} | ${dist} | ${limit} |`);
+    }
+    out.push('');
+    out.push('止损线按**本仓买入均价**算（不是当日均价），持有交易日从本仓第一笔买入算起。');
+    out.push('');
+  }
+
   out.push('---', '');
   out.push('- **工具性质**：只对照计划与成交、只做统计，**不构成投资建议**，不给买卖方向与目标价。');
   out.push(`- **口径**：胜负按成交日之后第 ${RESULT_OFFSET} 个交易日收盘价对比成交均价（买入类收盘更高为胜，卖出类收盘更低为胜）；临时单另看第 ${ADHOC_HORIZON} 个交易日。买卖价按当日同向成交的成交量加权。取不到收盘价写 pending/unknown，不估算。`);
   out.push(`- **样本**：可判笔数 < ${MIN_SAMPLE} 时只记数，不下结论。`);
   out.push('- **日内T**：同一标的当日买卖数量相等、净仓位不变时单独成类，按卖价 vs 买价判「降成本 / 抬成本」，不等 T+1；数量不等的买卖不算纯 T，按方向归类。');
-  out.push('- **持仓性质**：计划里写了 `短线` 的，T+1 收盘对比成交价跌到 -4% 时账本只提示「已触及你定的止损线」，不替你决定卖不卖。');
+  out.push('- **持仓性质**：计划里写了 `短线` 的，止损线 = 成交均价 × (1 - 4%)，每行都报这一次的位置（离止损多远 / 已触及），只报位置不替你决定卖不卖。');
   return `${out.join('\n')}\n`;
+}
+
+/**
+ * 持仓快照：每个未平仓的标的给出本仓均价、止损线（短线）、持有交易日数与是否到 10 日。
+ * 设计上「没有当日成交」的日子也要能看——止损和时限是每天都要看的，不是只有成交那天才看。
+ */
+async function buildPositions({ holdings, plans, series, policyError, deps, date }) {
+  const positions = [];
+  for (const h of holdings.values()) {
+    const plan = plans.get(h.code) || null;
+    const hold = plan ? plan.hold : null;
+    let s = series.get(h.code);
+    if (!s && !policyError) {
+      try {
+        s = await quotes.fetchDaily(h.code, { count: 120, fetchImpl: deps.fetchImpl });
+      } catch (err) {
+        s = { error: err.message };
+      }
+      series.set(h.code, s);
+    }
+    const bars = s && !s.error ? s.rows.filter((r) => r.date >= h.firstDate && r.date <= date) : [];
+    const lastBar = bars.length ? bars[bars.length - 1] : null;
+    const lastClose = lastBar ? lastBar.close : null;
+    const stop = hold === '短线' ? Number((h.avgCost * (1 - SHORT_STOP_PCT)).toFixed(2)) : null;
+    positions.push({
+      code: h.code,
+      target: h.name ? `${h.name}（${h.code}）` : h.code,
+      qty: h.qty,
+      avgCost: Number(h.avgCost.toFixed(3)),
+      firstDate: h.firstDate,
+      heldDays: bars.length || null,
+      hold,
+      stop,
+      lastClose,
+      distance: stop && lastClose ? lastClose / stop - 1 : null,
+      due: hold === '短线' && bars.length >= R2_MAX_HOLD_DAYS,
+      error: s && s.error ? s.error : null,
+    });
+  }
+  positions.sort((a, b) => String(a.firstDate).localeCompare(String(b.firstDate)));
+  return positions;
 }
 
 function saveReview({ home, member, date, markdown }) {
@@ -243,7 +336,17 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
       notes: ['当日没有任何成交记录：先 `stock fills --from <文件> --confirm` 登记，再复盘'],
     };
     const warning = '本日尚未登记成交，下面只列计划，不判定「执行/未执行」。';
-    const markdown = render({ date, rows, summary, fillsWarning: warning });
+    // 持仓快照与「有没有当日成交」无关：止损位置和 10 日时限每天都要看。
+    const holdings = holdingMap(fillsStore.readAllFills(home, member), date);
+    let policyError0 = null;
+    try {
+      policy.assertDataSource(tenant, 'tencent');
+      policy.assertNetwork(tenant, 'public-quotes');
+    } catch (err) {
+      policyError0 = err.message;
+    }
+    const positions = await buildPositions({ holdings, plans: planMap(home, member, date, HOLD_LOOKBACK_DAYS), series: new Map(), policyError: policyError0, deps, date });
+    const markdown = render({ date, rows, summary, fillsWarning: warning, positions });
     return {
       app: APP,
       command: 'review',
@@ -251,6 +354,7 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
       date,
       counts: summary.counts,
       rows,
+      positions,
       markdown,
       file: save ? saveReview({ home, member, date, markdown }) : null,
       hint: '没有成交记录：登记后重跑 review',
@@ -259,7 +363,9 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
 
   const groups = groupFills(fillRows);
   const codes = new Set([...groups.keys(), ...plans.keys()]);
-
+  // 持仓：从本仓第一笔买入算起，才能给出「持有第几个交易日」和「按本仓均价算的止损线」。
+  const holdings = holdingMap(fillsStore.readAllFills(home, member), date);
+  const holdPlans = planMap(home, member, date, HOLD_LOOKBACK_DAYS);
   // 行情：每只票取一次日 K，T+1 / T+3 都从同一份序列里定位，不额外维护日历。
   const series = new Map();
   let policyError = null;
@@ -314,10 +420,19 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
     // 当时的理由原样带出来：复盘的价值一半在「看见自己当时怎么想的」。
     if (plan && plan.why) noteParts.push(`理由: ${plan.why}`);
     if (t1 && t1.reason && t1.outcome !== 'win') noteParts.push(t1.reason);
-    // 自己定的纪律，自己核对：短打票亏到 4% 就该走，账本只提示不替你决定。
-    if (!group?.isT && plan && plan.hold === '短线' && t1 && t1.close && price) {
-      const pct = t1.close / price - 1;
-      if (pct <= -SHORT_STOP_PCT) noteParts.push(`T+1 收盘 ${(pct * 100).toFixed(1)}%，已触及你定的 -4% 止损线`);
+    // 自己定的纪律，自己核对：短线仓的止损线是「成交均价 × (1-4%)」，账本只报位置不替你决定。
+    if (!group?.isT && plan && plan.hold === '短线' && price) {
+      const stop = Number((price * (1 - SHORT_STOP_PCT)).toFixed(2));
+      if (t1 && t1.close) {
+        const pct = t1.close / price - 1;
+        if (pct <= -SHORT_STOP_PCT) {
+          noteParts.push(`T+1 收盘 ${t1.close}（${(pct * 100).toFixed(1)}%），已触及你定的 -4% 止损线 ${stop}`);
+        } else {
+          noteParts.push(`止损线 ${stop}（成本 -4%），T+1 收盘 ${t1.close} 高 ${(pct * 100).toFixed(1)}%`);
+        }
+      } else {
+        noteParts.push(`止损线 ${stop}（成本 -4%），T+1 收盘待补`);
+      }
     }
     if (plan && plan.hold) noteParts.push(`持仓性质: ${plan.hold}`);
     const row = {
@@ -343,6 +458,9 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
   }
 
   rows.sort((a, b) => String(a.time || '99:99').localeCompare(String(b.time || '99:99')));
+
+  // 持仓快照：止损线按本仓买入均价算（不是当日均价），时限按本仓持有交易日数算。
+  const positions = await buildPositions({ holdings, plans: holdPlans, series, policyError, deps, date });
 
   const decided = (list) => list.map((r) => r.t1).filter((o) => o === 'win' || o === 'lose');
   const decidedD3 = (list) => list.map((r) => r.d3).filter((o) => o === 'win' || o === 'lose');
@@ -372,7 +490,7 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
   if (plans.size === 0) notes.push('当日及之前 14 天没有任何计划条目：全部成交都会被记为临时单');
 
   const summary = { counts, plannedRate, adhocRate, adhocD3Rate, tRate, notes };
-  const markdown = render({ date, rows, summary });
+  const markdown = render({ date, rows, summary, positions });
   const file = save ? saveReview({ home, member, date, markdown }) : null;
 
   return {
@@ -388,6 +506,7 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
       t: tRate,
     },
     rows,
+    positions,
     markdown,
     file,
   };
@@ -398,11 +517,13 @@ module.exports = {
   PLAN_LOOKBACK_DAYS,
   RESULT_OFFSET,
   ADHOC_HORIZON,
+  R2_MAX_HOLD_DAYS,
   MIN_SAMPLE,
   CATEGORIES,
   planMap,
   groupFills,
   classify,
+  holdingMap,
   judge,
   render,
   buildReview,
