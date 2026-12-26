@@ -150,8 +150,9 @@ export async function apply(ctx) {
       description:
         'Run the local stock-review ledger (homehost CLI) for the logged-in member: record a post-close ' +
         'expectation, build a next-day verification draft, render the natural-week report, render the ' +
-        'natural-month report by setup type, or dry-run/confirm a one-way import of the dsh-stock-panel ' +
-        'next-day expectation list. The CLI owns all writes and owns identity: it acts as the ' +
+        'natural-month report by setup type, or dry-run/confirm a one-way import of an external next-day ' +
+        'list file the user points at (JSON/CSV; a legacy dsh-stock-panel ReviewSnapshot still parses, but it ' +
+        'is no longer the main entry point). The CLI owns all writes and owns identity: it acts as the ' +
         'machine login session and rejects the call when `member` does not match it, so this tool can never ' +
         'switch members. It never passes --confirm, because choosing the result and attribution is a human ' +
         'decision that must not be automated.',
@@ -163,7 +164,7 @@ export async function apply(ctx) {
           description:
             'record = write today\'s expectation; verify = build the backfill draft for one entry (no --confirm); ' +
             'report = render the natural-week report (Mon–Sun); month = render the natural-month report with ' +
-            'per-setup hit rates; import = dry-run a one-way import from dsh-stock-panel (no --confirm, so ' +
+            'per-setup hit rates; import = dry-run a one-way import of the list file the user names (no --confirm, so ' +
             'nothing is written; the user confirms with the CLI); remind = post-close check for a trading day ' +
             '(is it a trading day, has today been recorded, what is due for backfill) — it never generates or ' +
             'writes an expectation, it only tells the user what to do next.',

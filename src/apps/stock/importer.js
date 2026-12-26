@@ -1,20 +1,23 @@
 'use strict';
 
-// 从外部工具单向导入「次日预期清单」。
+// 从外部清单单向导入「次日预期」。
 //
-// 事实基础（2026-12，读了 LisonEvf/dsh-stock-panel 的 PRODUCT-DESIGN §4.2）：
-// 对方导出的不是 CSV，而是 ReviewSnapshot JSON（浏览器 localStorage key
-// `dsh-stock-panel:review:v2`，新版回落到 DSH 存储域 `stock-panel`）：
+// 定位（2026-12-26 调整）：这条链路原本是给 LisonEvf/dsh-stock-panel 写的。用户自己评估
+// 那边的操作面板平时用得很少、没形成长期验证，因此**不再作为「明日计划」的主入口**。
+// 现在它是通用导入：用户给什么格式就导什么（JSON 数组 / CSV / 从截图整理出来的行），
+// ReviewSnapshot 只是兼容格式之一，不再围绕它设计新东西。
+//
+// 兼容格式（历史文件仍能导）：
 //   { day, savedAt, expectations: [{ id, symbol:'SH603138', name, tags{themeDay,level,role},
 //     state, scenario, auctionOK, failIf, reason }] }
-// 所以 CSV 与截图都只是兜底：CSV 走本文件定义的列，截图由模型读图后写成 resolve 文件，
+// CSV 与截图是同一道闸门的另一种入口：CSV 走本文件定义的列，截图由模型读图后写成 resolve，
 // 最终都必须经过这里同一套校验，再由 CLI 落盘。
 //
 // 硬规矩：
-// 1. 面板没有「把握分」，导入**不能替用户编一个**，缺就让该条 blocked；
-// 2. 面板的 scenario 是「明日剧本」，不是「若…则…」条件句，缺条件句同样 blocked；
+// 1. 外部清单一般不写「把握分」，导入**不能替用户编一个**，缺就让该条 blocked；
+// 2. 外部给的剧本（scenario）常是「明日剧本」而不是「若…则…」条件句，缺条件句同样 blocked；
 // 3. 类型标签一律「未标注」，不从 tags.role / state 反推（那是另一套语义）；
-// 4. 导入是单向的：只读外部文件，绝不回写面板。
+// 4. 导入是单向的：只读用户明确给出的那个文件，绝不去别处抓、也绝不回写来源。
 
 const fs = require('node:fs');
 const path = require('node:path');

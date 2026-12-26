@@ -51,10 +51,10 @@ node bin/homehost.js stock verify --date 2026-12-25 \
 node bin/homehost.js stock report --date 2026-12-25 --save
 node bin/homehost.js stock month  --date 2026-12-25 --save
 
-# 6) 导入 dsh-stock-panel 的次日预期清单（单向；默认干跑，不写台账）
-node bin/homehost.js stock import --from D:\panel\snapshot.json
-node bin/homehost.js stock import --from D:\panel\snapshot.json --resolve D:\panel\resolve.json
-node bin/homehost.js stock import --from D:\panel\snapshot.json --resolve D:\panel\resolve.json --confirm
+# 6) 导入外部清单（JSON 数组 / CSV / 从截图整理的行；默认干跑，不写台账）
+node bin/homehost.js stock import --from D:\plan\list.json
+node bin/homehost.js stock import --from D:\plan\list.json --resolve D:\plan\resolve.json
+node bin/homehost.js stock import --from D:\plan\list.json --resolve D:\plan\resolve.json --confirm
 
 # 7) 工作日盘后提醒（只判断该做什么，不生成预期）
 node bin/homehost.js stock remind            # 今天要不要复盘、哪几条到期/逾期
@@ -65,9 +65,11 @@ node bin/homehost.js doctor                  # node/数据根/身份/账本/时�
 node bin/homehost.js doctor --json           # 同上，给模型或脚本读
 ```
 
-导入为什么默认干跑：`dsh-stock-panel` 的清单里**没有把握分**，`scenario` 也是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行 `- 来源: dsh-stock-panel`，预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
+导入为什么默认干跑：外部清单里通常**没有把握分**，给过来的剧本也常是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行来源标记（`- 来源:`，带稳定 id 的再补 `- 来源ID:` 用于判重），预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
 
-同一天把同一份清单再导一次不会重复记账：CLI 按「面板条目 `来源ID`」或「标的 6 位代码 + 预期原文」指纹判重，已在账本里的进 `skipped` 不落盘；全部重复时返回 `imported: []` 和「幂等重跑」提示。判重在**干跑就输出**，不用等 `--confirm` 才知道。重复条目会直接灌水命中率的分母，所以这件事必须在导入端挡住，而不是事后靠人工删。
+> **关于 `dsh-stock-panel`**（2026-12-26 调整）：这条导入链路最初是为它写的，`ReviewSnapshot` 也仍然能导（`day` / `expectations[]` 那套）。但它已**降级为兼容格式**，不再是「明日计划」的主入口——面板侧是人工手写、实际使用频率低，没有形成长期验证。新东西不要围着它的字段设计；「明日计划」的正式入口（按规则由程序生成剧本）还没做。
+
+同一天把同一份清单再导一次不会重复记账：CLI 按「来源 `来源ID`」或「标的 6 位代码 + 预期原文」指纹判重，已在账本里的进 `skipped` 不落盘；全部重复时返回 `imported: []` 和「幂等重跑」提示。判重在**干跑就输出**，不用等 `--confirm` 才知道。重复条目会直接灌水命中率的分母，所以这件事必须在导入端挡住，而不是事后靠人工删。
 
 盘后提醒由 CLI 判断，不由定时器判断——定时器只负责到点跑一条命令：
 
@@ -183,7 +185,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |
 | 自然周周报（概览/把握分校准/归因分布/逾期缺口/纪律自检） | 已实现 | `src/apps/stock/report.js` |
 | 自然月月报（按 setup 类型统计命中率与样本量、把握分校准、逾期缺口） | 已实现 | `src/apps/stock/report.js`、`.dsh/skills/stock-monthly-report` |
-| 面板清单导入（`ReviewSnapshot` JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；条目带 `- 来源:` 行，同日重复导入按来源ID/内容指纹判重幂等，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
+| 外部清单导入（JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；`dsh-stock-panel` 的 `ReviewSnapshot` 已降级为兼容格式；条目带 `- 来源:` 行，同日重复导入按来源ID/内容指纹判重幂等，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 环境自检（`doctor`：node/数据根/身份/账本/时区/日历/提醒七项；读回定时器命令行比对数据根与 node 路径；不需要登录） | 已实现 | `src/doctor.js`、`test/doctor.test.js`、`plugin.mjs` 的 `homehost_doctor` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
