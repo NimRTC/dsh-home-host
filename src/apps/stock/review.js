@@ -17,6 +17,7 @@ const policy = require('../../policy');
 const ledger = require('./ledger');
 const quotes = require('./quotes');
 const fillsStore = require('./fills');
+const positionsStore = require('./positions');
 const { addDays, codeFromSymbol } = require('./importer');
 const { BUY_ACTIONS, SELL_ACTIONS, HOLD_ACTIONS, SHORT_STOP_PCT } = require('./taxonomy');
 
@@ -232,19 +233,28 @@ function render({ date, rows, summary, fillsWarning, positions }) {
   if (!positions || positions.length === 0) {
     out.push('按已登记的成交滚算，当前没有未平掉的持仓。', '');
   } else {
-    out.push('| 标的 | 净股数 | 买入均价 | 建仓日 | 持有交易日 | 持仓性质 | 止损线 | 最新收盘 | 距止损 | 时限 |');
-    out.push('|---|---|---|---|---|---|---|---|---|---|');
+    out.push('| 标的 | 净股数 | 买入均价 | 建仓日 | 持有交易日 | 持仓性质 | 止损线 | 最新收盘 | 当前盈亏 | 区间最高浮盈 | 距止损 | 时限 / 保本 |');
+    out.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const p of positions) {
       const dist = p.distance === null ? '—' : `${p.distance >= 0 ? '+' : ''}${(p.distance * 100).toFixed(1)}%`;
+      const now = p.nowGain === null ? '—' : `${p.nowGain >= 0 ? '+' : ''}${(p.nowGain * 100).toFixed(1)}%`;
+      const peak = p.peakGain === null ? '—' : `${p.peakGain >= 0 ? '+' : ''}${(p.peakGain * 100).toFixed(1)}%`;
       const limit = p.hold === '短线'
         ? (p.due
           ? `已满 ${R2_MAX_HOLD_DAYS} 日：有启动迹象→写观察续期，没有→放弃`
           : (p.heldDays ? `还剩 ${Math.max(R2_MAX_HOLD_DAYS - p.heldDays, 0)} 日` : '—'))
         : '—（未写持仓性质）';
-      out.push(`| ${p.target} | ${p.qty} | ${p.avgCost} | ${p.firstDate} | ${p.heldDays || '—'}${p.error ? '（取数失败）' : ''} | ${p.hold || '—'} | ${p.stop === null ? '—' : p.stop} | ${p.lastClose === null ? '—' : p.lastClose} | ${dist} | ${limit} |`);
+      const be = p.gaveBack ? '｜**已吐出全部浮盈**（R4）' : '';
+      out.push(`| ${p.target} | ${p.qty} | ${p.avgCost} | ${p.firstDate} | ${p.heldDays || '—'}${p.error ? '（取数失败）' : ''} | ${p.hold || '—'} | ${p.stop === null ? '—' : p.stop} | ${p.lastClose === null ? '—' : p.lastClose} | ${now} | ${peak} | ${dist} | ${limit}${be} |`);
     }
     out.push('');
     out.push('止损线按**本仓买入均价**算（不是当日均价），持有交易日从本仓第一笔买入算起。');
+    out.push('「区间最高浮盈」取建仓以来盘中最高价对本仓均价；「当前盈亏」取最新收盘对本仓均价。');
+    const gaveBacks = positions.filter((p) => p.gaveBack);
+    if (gaveBacks.length) {
+      out.push('');
+      out.push(`**R4 保本退出（本次触发 ${gaveBacks.length} 只）**：${gaveBacks.map((p) => `${p.target} 最高浮盈 ${(p.peakGain * 100).toFixed(1)}% → 现在 ${(p.nowGain * 100).toFixed(1)}%`).join('；')}。按你自己定的口径，盈利的票最差也要在成本线（本仓均价 ${gaveBacks.map((p) => p.avgCost).join(' / ')}）出掉，不许从浮盈拿到亏损。这里只报位置，不替你下单。`);
+    }
     out.push('');
   }
 
@@ -254,6 +264,7 @@ function render({ date, rows, summary, fillsWarning, positions }) {
   out.push(`- **样本**：可判笔数 < ${MIN_SAMPLE} 时只记数，不下结论。`);
   out.push('- **日内T**：同一标的当日买卖数量相等、净仓位不变时单独成类，按卖价 vs 买价判「降成本 / 抬成本」，不等 T+1；数量不等的买卖不算纯 T，按方向归类。');
   out.push('- **持仓性质**：计划里写了 `短线` 的，止损线 = 成交均价 × (1 - 4%)，每行都报这一次的位置（离止损多远 / 已触及），只报位置不替你决定卖不卖。');
+  out.push('- **R4 保本退出**：建仓以来盘中出现过浮盈（最高价 > 本仓均价），之后收盘却跌回均价以下，就记「已吐出全部浮盈」。这是你自己定的下限：盈利的票最差也在成本线出掉，不许从浮盈拿到亏损。只报事实，不替你下单。');
   return `${out.join('\n')}\n`;
 }
 
@@ -261,11 +272,14 @@ function render({ date, rows, summary, fillsWarning, positions }) {
  * 持仓快照：每个未平仓的标的给出本仓均价、止损线（短线）、持有交易日数与是否到 10 日。
  * 设计上「没有当日成交」的日子也要能看——止损和时限是每天都要看的，不是只有成交那天才看。
  */
-async function buildPositions({ holdings, plans, series, policyError, deps, date }) {
+async function buildPositions({ holdings, plans, holds = new Map(), series, policyError, deps, date }) {
   const positions = [];
   for (const h of holdings.values()) {
     const plan = plans.get(h.code) || null;
-    const hold = plan ? plan.hold : null;
+    // 持仓性质优先认登记表（跟着这一仓走），退化到「这一仓的计划条目」
+    const entry = holds.get(h.code) || null;
+    const hold = entry ? entry.hold : (plan ? plan.hold : null);
+    const holdNote = entry && entry.note ? entry.note : null;
     let s = series.get(h.code);
     if (!s && !policyError) {
       try {
@@ -278,7 +292,16 @@ async function buildPositions({ holdings, plans, series, policyError, deps, date
     const bars = s && !s.error ? s.rows.filter((r) => r.date >= h.firstDate && r.date <= date) : [];
     const lastBar = bars.length ? bars[bars.length - 1] : null;
     const lastClose = lastBar ? lastBar.close : null;
-    const stop = hold === '短线' ? Number((h.avgCost * (1 - SHORT_STOP_PCT)).toFixed(2)) : null;
+    // 价格小于 1 元的是 ETF 这类（0.788 跌 4% 只有 3 分钱），留两位小数会看不出位置，留三位
+    const stop = hold === '短线' ? Number((h.avgCost * (1 - SHORT_STOP_PCT)).toFixed(h.avgCost < 1 ? 3 : 2)) : null;
+    // R4 保本退出（2026-12-27 本人从瑞芯微这笔总结出来的）：建仓以来出现过浮盈，
+    // 之后却回落到成本价以下，就是「把赚的还回去再倒亏」。两个口子分开记：
+    // - peakHigh 用盘中最高价：浮盈是盘中真实看到过的，不能因为收盘没站住就不算；
+    // - nowClose 用收盘价：与复盘其余口径一致，不拿盘中最低价夸大亏损。
+    const peakHigh = bars.length ? Math.max(...bars.map((r) => r.high)) : null;
+    const peakGain = peakHigh && h.avgCost ? peakHigh / h.avgCost - 1 : null;
+    const nowGain = lastClose && h.avgCost ? lastClose / h.avgCost - 1 : null;
+    const gaveBack = peakGain !== null && nowGain !== null && peakGain > 0 && nowGain < 0;
     positions.push({
       code: h.code,
       target: h.name ? `${h.name}（${h.code}）` : h.code,
@@ -287,10 +310,15 @@ async function buildPositions({ holdings, plans, series, policyError, deps, date
       firstDate: h.firstDate,
       heldDays: bars.length || null,
       hold,
+      holdNote,
       stop,
       lastClose,
       distance: stop && lastClose ? lastClose / stop - 1 : null,
       due: hold === '短线' && bars.length >= R2_MAX_HOLD_DAYS,
+      peakHigh,
+      peakGain,
+      nowGain,
+      gaveBack,
       error: s && s.error ? s.error : null,
     });
   }
@@ -345,7 +373,7 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
     } catch (err) {
       policyError0 = err.message;
     }
-    const positions = await buildPositions({ holdings, plans: planMap(home, member, date, HOLD_LOOKBACK_DAYS), series: new Map(), policyError: policyError0, deps, date });
+    const positions = await buildPositions({ holdings, plans: planMap(home, member, date, HOLD_LOOKBACK_DAYS), holds: positionsStore.readPositions(home, member), series: new Map(), policyError: policyError0, deps, date });
     const markdown = render({ date, rows, summary, fillsWarning: warning, positions });
     return {
       app: APP,
@@ -460,7 +488,8 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
   rows.sort((a, b) => String(a.time || '99:99').localeCompare(String(b.time || '99:99')));
 
   // 持仓快照：止损线按本仓买入均价算（不是当日均价），时限按本仓持有交易日数算。
-  const positions = await buildPositions({ holdings, plans: holdPlans, series, policyError, deps, date });
+  const holds = positionsStore.readPositions(home, member);
+  const positions = await buildPositions({ holdings, plans: holdPlans, holds, series, policyError, deps, date });
 
   const decided = (list) => list.map((r) => r.t1).filter((o) => o === 'win' || o === 'lose');
   const decidedD3 = (list) => list.map((r) => r.d3).filter((o) => o === 'win' || o === 'lose');

@@ -7,6 +7,7 @@ const quotes = require('./quotes');
 const weeklyReport = require('./report');
 const importer = require('./importer');
 const fills = require('./fills');
+const positionsStore = require('./positions');
 const review = require('./review');
 const reminder = require('./remind');
 const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP, ACTIONS, HOLD_KINDS } = require('./taxonomy');
@@ -21,7 +22,7 @@ const manifest = {
     // that the app stays inside this list; picking a provider is an app detail.
     dataSources: ['tencent', 'eastmoney', 'akshare'],
     network: ['public-quotes'],
-    commands: ['record', 'verify', 'report', 'month', 'import', 'remind', 'fills', 'review'],
+    commands: ['record', 'verify', 'report', 'month', 'import', 'remind', 'fills', 'review', 'position'],
   },
   contextProviders: {
     record: ['draft'],
@@ -315,6 +316,45 @@ function fillsCmd({ home, member, flags = {} }) {
   });
 }
 
+/**
+ * 持仓性质登记（2026-12-27 加）。
+ *
+ * 为什么要一条独立命令：止损与时限挂在「这一仓」上，不是挂在某天的计划条目上。
+ * 之前只能在写计划时顺带记持仓性质，于是「某天没写计划」就等于「这仓没有处置口径」，
+ * 止损线算不出来——而止损是每天都要看的。
+ */
+function positionCmd({ home, member, flags = {} }) {
+  const code = flags.symbol || flags.code;
+  if (!code || code === true) {
+    const map = positionsStore.readPositions(home, member);
+    return {
+      app: APP,
+      command: 'position',
+      status: 'ok',
+      positions: [...map.entries()].map(([c, row]) => ({ code: c, ...row })),
+      hint: '登记：stock position --symbol 603893 --hold 短线 [--note 一句话]；撤销：--hold none',
+    };
+  }
+  const raw = flags.hold;
+  if (!raw || raw === true) throw new Error('--hold 需要 短线 / 长线 / 底仓做T（撤销用 none）');
+  const hold = String(raw) === 'none' ? null : String(raw);
+  const written = positionsStore.writePosition({
+    home,
+    member,
+    code: String(code).replace(/\D/g, '').slice(-6),
+    hold,
+    note: flags.note && flags.note !== true ? String(flags.note) : null,
+  });
+  return {
+    app: APP,
+    command: 'position',
+    status: hold === null ? 'cleared' : 'saved',
+    code: String(code).replace(/\D/g, '').slice(-6),
+    hold,
+    file: written.file,
+    positions: Object.entries(written.positions).map(([c, row]) => ({ code: c, ...row })),
+  };
+}
 /** 阶段 2.5：当日复盘——计划 vs 成交，四分类 + T+1 / 3 日结果。 */
 async function reviewCmd({ home, member, tenant, flags = {}, deps = {} }) {
   const date = flags.date ? assertDate(String(flags.date), 'date') : localDate();
@@ -373,13 +413,14 @@ async function run(ctx) {
   if (command === 'import') return importList({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
   if (command === 'fills') return fillsCmd({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
   if (command === 'review') return reviewCmd(ctx);
+  if (command === 'position') return positionCmd({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
   if (command === 'remind') return remind(ctx);
   return runPlaceholder({ command });
 }
 
 module.exports = {
   manifest,
-  commands: ['record', 'verify', 'report', 'month', 'import', 'remind', 'fills', 'review'],
+  commands: ['record', 'verify', 'report', 'month', 'import', 'remind', 'fills', 'review', 'position'],
   results: RESULTS,
   attributions: ATTRIBUTIONS,
   setups: SETUPS,
@@ -392,6 +433,7 @@ module.exports = {
   month,
   importList,
   fillsCmd,
+  positionCmd,
   reviewCmd,
   remind,
   normalizeDraft,

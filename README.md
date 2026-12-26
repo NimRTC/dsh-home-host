@@ -202,6 +202,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 交易计划两行：`- 动作:`（买入/加仓/减仓/清仓/不动/观察）、`- 选票理由:`（一句话，≤120 字）与可选的 `- 持仓性质:`（短线/长线/底仓做T，决定跌了怎么办）；老条目不受影响 | 已实现 | `src/apps/stock/ledger.js`、`src/apps/stock/taxonomy.js`、`test/stock-review.test.js`、`test/stock-execution.test.js` |
 | 成交登记 `stock fills`（CSV/JSON/截图行 → 干跑 → `--confirm`；0 价 0 量重复行丢弃、同向判重幂等、一行不合规整批拒绝） | 已实现 | `src/apps/stock/fills.js`、`test/stock-fills.test.js` |
 | 当日复盘 `stock review`（计划 vs 成交五分类：计划内执行 / 计划内未执行 / 临时单 / 不动观察 / 日内T；胜负按 **T+1 收盘**，临时单另看 3 日，日内 T 当天按卖价 vs 买价结算；`- 持仓性质: 短线` 且 T+1 ≤ -4% 只提示不替你决定；取不到价写 pending 不估算） | 已实现 | `src/apps/stock/review.js`、`test/stock-review.test.js`、`test/stock-execution.test.js` |
+| 持仓性质登记（`stock position`：`positions.json`，跟着这一仓走，不写计划也算得出止损线） | 已实现 | `src/apps/stock/positions.js` |
 | 持仓快照（eview 第 4 节：本仓买入均价、短线止损线 = 均价 × 96%、最新收盘距止损、持有第几个交易日、第 10 日到期提示；没成交的日子也输出，止损与时限每天可看） | 已实现 | src/apps/stock/review.js、src/apps/stock/fills.js（eadAllFills） |
 | 周报第 5 节「执行质量（计划 vs 实际成交）」：逐日分类、临时单占比、计划单 vs 临时单 T+1 胜率、做 T 降/抬成本次数、本周临时单逐笔清单 | 已实现 | `src/apps/stock/report.js` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |

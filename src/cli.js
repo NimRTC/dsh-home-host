@@ -43,6 +43,8 @@ function help() {
     '                        [--hold <短线|长线|底仓做T>]  # 这笔仓怎么处理，决定跌了怎么办',
     '  homehost stock record --draft <json>',
     '                        # 类型: 趋势跟随 | 事件驱动 | 超跌反弹 | 板块轮动 | 逆势防守（省略记「未标注」）',
+    '  homehost stock position [--symbol <6位> --hold <短线|长线|底仓做T|none> [--note <一句话>]]',
+    '                        # 登记这一仓怎么处理（决定止损线算不算）；不带参数列出已登记',
     '  homehost stock fills --from <file.csv|json> [--date <d>] [--confirm]',
     '                        # 登记实际成交；默认干跑。0 价/0 量的重复行自动丢弃',
     '  homehost stock review [--date <d>] [--save]',

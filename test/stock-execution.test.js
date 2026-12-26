@@ -212,5 +212,53 @@ test('持仓快照：止损线按本仓买入均价算，持有满 10 个交易�
   assert.equal(p.due, true);
   assert.match(res.markdown, /## 4\. 持仓快照/);
   assert.match(res.markdown, /已满 10 日：有启动迹象→写观察续期，没有→放弃/);
-  assert.match(res.markdown, /\| 13\.34 \| 13\.63 \| \+2\.2% \|/);
+  assert.match(res.markdown, /\| 13\.34 \| 13\.63 \| -1\.9% \| \+0\.8% \| \+2\.2% \|/);
+  // R4：建仓以来盘中最高价高过本仓均价（+0.8%），收盘却跌回均价以下（-1.9%）
+  assert.equal(p.gaveBack, true, '建仓后出现过浮盈又跌回成本线以下，要记「已吐出全部浮盈」');
+  assert.match(res.markdown, /已吐出全部浮盈/);
+});
+
+test('持仓登记：没有计划条目也能给止损线；改主意覆盖而不是新增；撤销后回到空', async (t) => {
+  const home = setup(t, 'homehost-holdreg-');
+  // 只有成交、完全不写台账：这是真实情况（用户事后才补「这仓算什么性质」）
+  addFills(home, '2026-12-25', [
+    { time: '09:35:28', symbol: '688783', name: '西安奕材', side: 'buy', price: 14.15, qty: 1000 },
+    { time: '13:54:07', symbol: '688783', name: '西安奕材', side: 'buy', price: 13.64, qty: 1000 },
+    { time: '13:54:15', symbol: '688783', name: '西安奕材', side: 'buy', price: 13.64, qty: 1000 },
+  ]);
+  const days = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'];
+  const bars = days.map((d, i) => bar(d, i === days.length - 1 ? 13.63 : 13.9));
+
+  // 没登记：持仓性质为空，止损线算不出来
+  let res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh688783: bars }) },
+  });
+  assert.equal(res.positions[0].hold, null);
+  assert.equal(res.positions[0].stop, null);
+
+  // 登记为短线：3000 股、均价 13.81、止损 13.26
+  const saved = stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '688783', hold: '短线', note: '做短线' } });
+  assert.equal(saved.status, 'saved');
+  res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh688783: bars }) },
+  });
+  assert.equal(res.positions[0].qty, 3000);
+  assert.equal(res.positions[0].avgCost, 13.81);
+  assert.equal(res.positions[0].hold, '短线');
+  assert.equal(res.positions[0].stop, 13.26);
+
+  // 改主意：覆盖同一只票，不产生第二条
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '688783', hold: '长线' } });
+  const listed = stockApp.positionCmd({ home, member: 'alice', flags: {} });
+  assert.equal(listed.positions.length, 1);
+  assert.equal(listed.positions[0].hold, '长线');
+
+  // 撤销
+  assert.equal(stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '688783', hold: 'none' } }).status, 'cleared');
+  assert.equal(stockApp.positionCmd({ home, member: 'alice', flags: {} }).positions.length, 0);
+
+  // 非法值必须拒
+  assert.throws(() => stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '688783', hold: '短打' } }), /持仓性质必须是/);
 });
