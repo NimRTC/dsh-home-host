@@ -369,9 +369,11 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
     const rows = [...plans.values()].map((p) => ({
       time: null,
       target: p.target,
-      code: null,
+      code: quotes.extractCode(p.target) || null,
       planAction: p.action,
       planWhy: p.why,
+      planExpectation: p.expectation || null,
+      hold: p.hold || null,
       trades: null,
       category: 'plan-only',
       t1: null,
