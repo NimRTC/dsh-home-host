@@ -95,6 +95,19 @@ export function buildArgv(args, opts = {}) {
 }
 
 /**
+ * `homehost doctor` 的 argv。它不需要 member：这正是它的用途——登不上、读不到账本的时候也要能跑。
+ * @param {{json?: boolean}} [args]
+ * @param {{home?: string}} [opts]
+ * @returns {string[]}
+ */
+export function buildDoctorArgv(args = {}, opts = {}) {
+  const argv = ['doctor'];
+  if (args.json !== false) argv.push('--json');
+  if (opts.home) argv.push('--home', opts.home);
+  return argv;
+}
+
+/**
  * 跑一次 CLI。非零退出不抛异常，而是把 stderr 交给模型自己读——"失败即真相"。
  * @param {string[]} argv 子命令与开关。
  * @returns {Promise<{code: number, stdout: string, stderr: string, ok: boolean}>} 原始结果。
@@ -231,6 +244,42 @@ export async function apply(ctx) {
         const argv = buildArgv(args, { home });
         const result = await runCli(argv);
         return { command: args.command, ...result };
+      },
+    }),
+  );
+
+  // 第二个工具：环境自检。单独一个工具而不是加 command 枚举，是因为它必须能在
+  // "还没登录 / 读错账本" 的状态下跑——那条路径恰恰不允许要求 member。
+  ctx.tools.register(
+    defineTool({
+      name: 'homehost_doctor',
+      description:
+        'Run `homehost doctor` for the local stock-review home host: a read-only environment self-check ' +
+        '(node runtime, data root, member sessions, ledger sizes, timezone, trading calendar, scheduled ' +
+        'reminder). Use it when the user says the ledger looks empty, records are missing, reminders never ' +
+        'fire, or a tool call failed with an error that looks like an installation problem. It needs no ' +
+        'member and writes only a throwaway probe file inside the data root; report its findings verbatim ' +
+        'and follow the hints it prints.',
+      parameters: {},
+      output: {
+        schema: RESULT_SCHEMA,
+        render: (_args, value) => [
+          {
+            type: 'text',
+            text: value.ok ? value.stdout : `${value.stdout}\n${value.stderr}`.trim(),
+          },
+        ],
+      },
+      async execute() {
+        const home = dataRoot();
+        if (!home) {
+          throw new Error(
+            'HOMEHOST_HOME 未设置：不知道要检查哪一本账。' +
+              '请把 HOMEHOST_HOME 设成仓库外的数据根（如 D:\\dsh-data），然后重启 dsh web。',
+          );
+        }
+        const result = await runCli(buildDoctorArgv({ json: true }, { home }));
+        return { command: 'doctor', ...result };
       },
     }),
   );

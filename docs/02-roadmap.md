@@ -44,6 +44,11 @@
       没到收盘不发、非交易日安静退出（但有欠账仍会说），`--log` 只在真提醒时留一行审计；
       Windows 用 `scripts/reminder-windows.ps1` 注册周一至周五 15:10 计划任务，Linux 用
       `scripts/reminder-linux.sh` 写 crontab（同一口径、幂等、拒绝临时目录里的 node、拒绝非 +0800 时区）
+- [x] 环境自检（`homehost doctor`）：node / 数据根 / 身份 / 账本 / 时区 / 日历 / 提醒七项一次查完。
+      触发点是实际踩过的三类坑都"安装时安静、用起来才失败"——账本读成 `node_modules` 里那本空的、
+      定时器落在 UTC 机器上、定时任务用的 node 在临时目录里被清理。检查项里最有用的是**读回计划任务 /
+      crontab 的命令行，比对它的 `--home` 与当前数据根是不是同一本账**；doctor 不需要登录（登不上时也能跑），
+      `--json` 给模型/脚本读，有 fail 项退出码 1；DSH 侧另注册 `homehost_doctor` 工具，让模型能自己诊断"为什么看不到记录"
 
 **去留评审（第 6–8 周）**：
 

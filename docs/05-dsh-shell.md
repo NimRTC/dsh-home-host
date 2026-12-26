@@ -58,6 +58,9 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 本仓库已按此形态提交：`cordis.patch.yml` 用行式 `insert` 挂一行 `id: homehost`、
 `name: 'dsh-home-host/plugin.mjs'`；`plugin.mjs` 导出 `{ name, inject, apply }`。
 
+注册了两个工具：`homehost_stock`（记账主链路）和 `homehost_doctor`（环境自检）。后者单独成工具而不是加个
+`command` 枚举，是因为它必须能在"还没登录 / 读错账本"的状态下跑，那条路径上面向 `member` 的断言恰恰不成立。
+
 `plugin.mjs` 注册一个工具 `homehost_stock`，参数是 `command`（record/verify/report/month/import/remind，必填）、
 `member`（必填，仅作断言：必须是当前登录成员，CLI 会比对，不一致即拒）、`draft`（record 用，可含 `setup` 类型标签）、`date`、`id`、`save`。
 它只做一件事：把结构化参数翻成 CLI 的 argv，再原样回传 CLI 的 stdout/stderr 与退出码。
@@ -101,6 +104,8 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 - 模型先自己读了 `.dsh/skills/stock-reminder/SKILL.md`（触发词命中 → 读 skill → 调工具，顺序正确）；
 - 再调 `homehost_stock`，返回 `shouldRemind=false / nextAction="nothing" / reasons=["not-trading-day"]`
   ——**这是真实数据根 `D:\dsh-data` 上的真实判断**（当天 2026-12-26 是周六），不是桩；
+- 另起一轮让模型调 `homehost_doctor`：七项全部返回，`ledger` 如实报出 `alice: 0 天（空账本）`
+  ——自检工具在真实环境里可用，模型也确实会用它回答"为什么看不到记录"；
 - 同一轮里 `HOMEHOST_HOME` 未设时的分支也验过：调用被拒并回到上面第 7 条那句话，不会读出空账本。
 
 所以「工具被注册、调用链通」到「模型真的会用、并且读的是生产账本」这一段已经闭合。

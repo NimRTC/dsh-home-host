@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { apply, buildArgv, dataRoot, inject, name } from '../plugin.mjs';
+import { apply, buildArgv, buildDoctorArgv, dataRoot, inject, name } from '../plugin.mjs';
 
 test('插件导出 cordis 约定字段', () => {
   assert.equal(name, 'dsh-home-host');
@@ -64,3 +64,10 @@ test('--home 显式传进 CLI，不依赖进程环境里恰好有同一个变量
   assert.equal(buildArgv({ command: "remind", member: "ada" }).includes("--home"), false);
 });
 
+
+test('doctor 的 argv 默认走 --json，并显式带上数据根', () => {
+  assert.deepEqual(buildDoctorArgv({}, { home: '/srv/dsh-data' }), ['doctor', '--json', '--home', '/srv/dsh-data']);
+  // 没有数据根就不追加 --home，交给 CLI 自己按 HOMEHOST_HOME/默认值解析
+  assert.deepEqual(buildDoctorArgv(), ['doctor', '--json']);
+  assert.deepEqual(buildDoctorArgv({ json: false }), ['doctor']);
+});

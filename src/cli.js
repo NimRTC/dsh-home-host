@@ -27,6 +27,7 @@ function help() {
     'homehost — DSH home host CLI (member x app tenants)',
     '',
     'Usage:',
+    '  homehost doctor [--json]                      # 环境自检：node / 数据根 / 身份 / 账本 / 时区 / 日历 / 提醒',
     '  homehost member add <name> --pin <pin>',
     '  homehost member list',
     '  homehost member login <name> --pin <pin>      # issue a 12h session for this machine',
@@ -64,6 +65,13 @@ async function run(argv, options = {}) {
 
   if (!group || group === 'help' || group === '--help' || group === '-h') {
     return { code: 0, output: help() };
+  }
+
+  // doctor 不需要登录：它要在"登不上 / 读不到账本"的时候也能跑。
+  if (group === 'doctor') {
+    const { runDoctor } = require('./doctor');
+    const result = await runDoctor({ home, json: flags.json === true, deps: options.deps || {} });
+    return { code: result.code, output: result.output };
   }
 
   if (group === 'member') {
