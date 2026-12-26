@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { resolveMemberPath } = require('../../tenant');
 const { writeAtomic } = require('../../util');
-const { UNTAGGED_SETUP } = require('./taxonomy');
+const { UNTAGGED_SETUP, ACTIONS } = require('./taxonomy');
 
 const APP = 'stock';
 const ENTRY_LIMIT = 5;
@@ -79,6 +79,10 @@ function renderEntry(entry) {
   // 来源ID 是面板侧的条目 id，用来让「同一天再导一次」可判重（幂等），不是给人看的。
   if (entry.source) lines.push(`- 来源: ${entry.source}`);
   if (entry.sourceId) lines.push(`- 来源ID: ${entry.sourceId}`);
+  // 动作行是可选的：老账本没有这行照旧能读，只是复盘时判不了「该不该做」。
+  if (entry.action) lines.push(`- 动作: ${entry.action}`);
+  // 选票理由：为什么是这一只。一句话，用来在复盘时还原当时的想法。
+  if (entry.why) lines.push(`- 选票理由: ${entry.why}`);
   lines.push(
     `- 预期: ${entry.expectation}`,
     `- 失效条件: ${entry.invalidation}`,
@@ -100,9 +104,14 @@ function entryFields(entry) {
   };
   const confidence = Number(String(get('- 把握分:') || '').split('/')[0]);
   const result = get('- 验证结果:');
+  const actionRaw = get('- 动作:');
   return {
     target: get('- 标的:'),
     setup: get('- 类型:') || UNTAGGED_SETUP,
+    // 只认六个法定值：台账被人手改成别的词时不猜、不套用，按「未写动作」处理
+    action: ACTIONS.includes(actionRaw) ? actionRaw : null,
+    actionRaw,
+    why: get('- 选票理由:'),
     source: get('- 来源:'),
     sourceId: get('- 来源ID:'),
     expectation: get('- 预期:'),
@@ -211,6 +220,7 @@ module.exports = {
   ENTRY_LIMIT,
   PLACEHOLDER_RESULT,
   UNTAGGED_SETUP,
+  ACTIONS,
   ledgerPath,
   readLedger,
   parseEntries,

@@ -17,4 +17,23 @@ const SETUPS = ['趋势跟随', '事件驱动', '超跌反弹', '板块轮动', 
 
 const UNTAGGED_SETUP = '未标注';
 
-module.exports = { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP };
+/**
+ * 计划里「打算做什么」六值（人工单选）。
+ * 没有这一行就无法判「按没按计划执行」——「不破 13.60 就持有」和「就加仓」
+ * 执行起来完全不同。老条目没有这行 → null，统计归「未写动作」，不猜。
+ */
+const ACTIONS = ['买入', '加仓', '减仓', '清仓', '不动', '观察'];
+const HOLD_ACTIONS = ['不动', '观察'];
+const BUY_ACTIONS = ['买入', '加仓'];
+const SELL_ACTIONS = ['减仓', '清仓'];
+
+module.exports = {
+  RESULTS,
+  ATTRIBUTIONS,
+  SETUPS,
+  UNTAGGED_SETUP,
+  ACTIONS,
+  HOLD_ACTIONS,
+  BUY_ACTIONS,
+  SELL_ACTIONS,
+};

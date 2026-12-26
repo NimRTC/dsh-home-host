@@ -1,0 +1,375 @@
+'use strict';
+
+// 当日复盘：把「计划」和「实际成交」摆在一起，只做四件事——
+// 分了哪类、做没做、临时单赚没赚、计划单赚没赚。
+//
+// 口径（2026-12-27 本人定）：
+// - 胜负按 **T+1 收盘** 判，不用当日收盘：盘中经常临收盘才买，当日收盘价对这笔几乎没有意义；
+// - 临时单额外看 **3 日**：短打和试仓的差别要过几天才看得出，只看 T+1 会误伤；
+// - 取不到收盘价就写 unknown / pending，**不用估算价填**；
+// - 不给买卖建议、不给目标价、不预测；样本 < 3 只记数不下结论。
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { resolveMemberPath } = require('../../tenant');
+const { writeAtomic } = require('../../util');
+const policy = require('../../policy');
+const ledger = require('./ledger');
+const quotes = require('./quotes');
+const fillsStore = require('./fills');
+const { addDays, codeFromSymbol } = require('./importer');
+const { BUY_ACTIONS, SELL_ACTIONS, HOLD_ACTIONS } = require('./taxonomy');
+
+const APP = 'stock';
+const PLAN_LOOKBACK_DAYS = 14;
+const RESULT_OFFSET = 1;
+const ADHOC_HORIZON = 3;
+const MIN_SAMPLE = 3;
+
+const CATEGORIES = {
+  'planned-executed': '计划内执行',
+  'planned-missed': '计划内未执行',
+  adhoc: '临时单',
+  'plan-only': '不动/观察',
+};
+
+function vwap(list) {
+  const qty = list.reduce((a, r) => a + r.qty, 0);
+  if (!qty) return null;
+  return list.reduce((a, r) => a + r.price * r.qty, 0) / qty;
+}
+
+/** 计划：窗口内每只票只认最近一条（持仓计划往往是几天前写的）。 */
+function planMap(home, member, date) {
+  const from = addDays(date, -PLAN_LOOKBACK_DAYS);
+  const map = new Map();
+  for (const entry of ledger.readRange(home, member, from, date)) {
+    const code = codeFromSymbol(entry.target) || quotes.extractCode(entry.target);
+    if (!code) continue;
+    map.set(code, entry);
+  }
+  return map;
+}
+
+function groupFills(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const g = map.get(row.symbol) || { symbol: row.symbol, name: null, buys: [], sells: [] };
+    if (!g.name && row.name) g.name = row.name;
+    if (row.side === 'buy') g.buys.push(row);
+    else g.sells.push(row);
+    map.set(row.symbol, g);
+  }
+  for (const g of map.values()) {
+    g.buys.sort((a, b) => a.time.localeCompare(b.time));
+    g.sells.sort((a, b) => a.time.localeCompare(b.time));
+    g.buyVwap = vwap(g.buys);
+    g.sellVwap = vwap(g.sells);
+    g.firstTime = (g.buys[0] || g.sells[0]).time;
+  }
+  return map;
+}
+
+function tradesText(g) {
+  const part = (list, label) => (list.length
+    ? `${label} ${list.map((r) => `${r.qty}@${r.price}`).join(' + ')}`
+    : null);
+  return [part(g.buys, '买'), part(g.sells, '卖')].filter(Boolean).join('；');
+}
+
+/**
+ * 分类：计划说做什么，实际做了什么。
+ * 与计划相反、或计划是「不动/观察」却成交的，一律算临时单——
+ * 这比笼统的「计划外」更能说明问题：计划就在那儿，人偏没照着做。
+ */
+function classify(plan, group) {
+  if (group && !plan) {
+    return { category: 'adhoc', note: '计划里没有这只票' };
+  }
+  if (group && plan) {
+    const action = plan.action;
+    const didBuy = group.buys.length > 0;
+    const didSell = group.sells.length > 0;
+    if (!action) {
+      return { category: 'planned-executed', note: '计划未写动作（老条目），只能判「做了」，判不了方向' };
+    }
+    if (HOLD_ACTIONS.includes(action)) {
+      return { category: 'adhoc', note: `计划是「${action}」，实际成交 → 视为临时单` };
+    }
+    if (BUY_ACTIONS.includes(action) && didBuy) {
+      return {
+        category: 'planned-executed',
+        note: didSell ? `计划「${action}」，但同时有卖出` : '',
+      };
+    }
+    if (SELL_ACTIONS.includes(action) && didSell) {
+      return {
+        category: 'planned-executed',
+        note: didBuy ? `计划「${action}」，但同时有买入` : '',
+      };
+    }
+    const actual = didBuy ? '买入' : '卖出';
+    return { category: 'adhoc', note: `计划动作「${action}」，实际${actual} → 与计划相反，视为临时单` };
+  }
+  if (!group && plan) {
+    if (plan.action && HOLD_ACTIONS.includes(plan.action)) {
+      return { category: 'plan-only', note: `计划「${plan.action}」，当日无成交（正常）` };
+    }
+    return {
+      category: 'planned-missed',
+      note: plan.action ? `计划「${plan.action}」，当日没有这笔成交` : '计划未写动作，当日没有成交',
+    };
+  }
+  return { category: 'adhoc', note: '' };
+}
+
+/** 一笔的胜负：T+1 收盘（或第 N 根 K 线）对比成交均价。 */
+function judge({ side, price, bar, offset }) {
+  if (!bar) return { outcome: 'pending', close: null, reason: `尚无第 ${offset} 个交易日收盘` };
+  if (price === null) return { outcome: 'unknown', close: bar.close, reason: '成交均价缺失' };
+  const diff = bar.close - price;
+  let outcome;
+  if (Math.abs(diff) < 1e-9) outcome = 'flat';
+  else if (side === 'buy') outcome = diff > 0 ? 'win' : 'lose';
+  else outcome = diff < 0 ? 'win' : 'lose';
+  return { outcome, close: bar.close, closeDate: bar.date, price: Number(price.toFixed(3)) };
+}
+
+function fmtPct(v) {
+  return v === null ? '—' : `${(v * 100).toFixed(1)}%`;
+}
+
+function rate(decided) {
+  const win = decided.filter((d) => d === 'win').length;
+  const lose = decided.filter((d) => d === 'lose').length;
+  return { win, lose, total: decided.length, value: decided.length ? win / decided.length : null };
+}
+
+function render({ date, rows, summary, fillsWarning }) {
+  const out = [];
+  out.push(`# 交易复盘 ${date}`, '');
+  if (fillsWarning) out.push(`> ⚠ ${fillsWarning}`, '');
+
+  out.push('## 1. 逐笔对照', '');
+  out.push('| 时间 | 标的 | 计划动作 | 实际成交 | 分类 | T+1 | 3 日 | 说明 |');
+  out.push('|---|---|---|---|---|---|---|---|');
+  if (rows.length === 0) {
+    out.push('| — | — | — | — | — | — | — | 当日既无计划也无成交 |');
+  }
+  for (const r of rows) {
+    out.push(`| ${r.time || '—'} | ${r.target} | ${r.planAction || '—'} | ${r.trades || '—'} | ${CATEGORIES[r.category]} | ${r.t1Text} | ${r.d3Text} | ${r.note || ''} |`);
+  }
+  out.push('');
+
+  out.push('## 2. 汇总', '');
+  out.push('| 项 | 数值 |', '|---|---|');
+  out.push(`| 计划内执行 | ${summary.counts['planned-executed']} |`);
+  out.push(`| 计划内未执行 | ${summary.counts['planned-missed']} |`);
+  out.push(`| 临时单 | ${summary.counts.adhoc} |`);
+  out.push(`| 不动/观察（正常） | ${summary.counts['plan-only']} |`);
+  out.push(`| 计划单 T+1 胜率 | ${fmtPct(summary.plannedRate.value)}（${summary.plannedRate.win} 胜 / ${summary.plannedRate.lose} 负 / ${summary.plannedRate.total} 笔可判） |`);
+  out.push(`| 临时单 T+1 胜率 | ${fmtPct(summary.adhocRate.value)}（${summary.adhocRate.win} 胜 / ${summary.adhocRate.lose} 负 / ${summary.adhocRate.total} 笔可判） |`);
+  out.push(`| 临时单 3 日胜率 | ${fmtPct(summary.adhocD3Rate.value)}（${summary.adhocD3Rate.win} 胜 / ${summary.adhocD3Rate.lose} 负 / ${summary.adhocD3Rate.total} 笔可判） |`);
+  out.push('');
+  for (const n of summary.notes) out.push(`- ${n}`);
+  if (summary.notes.length) out.push('');
+
+  const missed = rows.filter((r) => r.category === 'planned-missed');
+  out.push('## 3. 计划内未执行（最该追问的一类）', '');
+  if (missed.length === 0) {
+    out.push('无。', '');
+  } else {
+    for (const r of missed) out.push(`- ${r.target}：计划${r.planAction ? `「${r.planAction}」` : ''}，当日没有这笔成交`);
+    out.push('');
+  }
+
+  out.push('---', '');
+  out.push('- **工具性质**：只对照计划与成交、只做统计，**不构成投资建议**，不给买卖方向与目标价。');
+  out.push(`- **口径**：胜负按成交日之后第 ${RESULT_OFFSET} 个交易日收盘价对比成交均价（买入类收盘更高为胜，卖出类收盘更低为胜）；临时单另看第 ${ADHOC_HORIZON} 个交易日。买卖价按当日同向成交的成交量加权。取不到收盘价写 pending/unknown，不估算。`);
+  out.push(`- **样本**：可判笔数 < ${MIN_SAMPLE} 时只记数，不下结论。`);
+  return `${out.join('\n')}\n`;
+}
+
+function saveReview({ home, member, date, markdown }) {
+  const file = resolveMemberPath(home, member, APP, 'reviews', `${date}.md`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeAtomic(file, markdown);
+  return path.relative(home, file).split(path.sep).join('/');
+}
+
+async function buildReview({ home, member, tenant, date, save = false, deps = {} }) {
+  const { data } = fillsStore.readFills(home, member, date);
+  const fillRows = data && Array.isArray(data.rows) ? data.rows : [];
+  const hasFills = fillRows.length > 0;
+  const plans = planMap(home, member, date);
+
+  // 没有成交记录时不能把计划当成「未执行」——那会把「忘了登记」污蔑成「没照计划做」。
+  if (!hasFills) {
+    const rows = [...plans.values()].map((p) => ({
+      time: null,
+      target: p.target,
+      code: null,
+      planAction: p.action,
+      planWhy: p.why,
+      trades: null,
+      category: 'plan-only',
+      t1: null,
+      d3: null,
+      t1Text: '—',
+      d3Text: '—',
+      note: '未登记成交，无法判定执行',
+    }));
+    const summary = {
+      counts: { 'planned-executed': 0, 'planned-missed': 0, adhoc: 0, 'plan-only': plans.size },
+      plannedRate: rate([]),
+      adhocRate: rate([]),
+      adhocD3Rate: rate([]),
+      notes: ['当日没有任何成交记录：先 `stock fills --from <文件> --confirm` 登记，再复盘'],
+    };
+    const warning = '本日尚未登记成交，下面只列计划，不判定「执行/未执行」。';
+    const markdown = render({ date, rows, summary, fillsWarning: warning });
+    return {
+      app: APP,
+      command: 'review',
+      status: 'no-fills',
+      date,
+      counts: summary.counts,
+      rows,
+      markdown,
+      file: save ? saveReview({ home, member, date, markdown }) : null,
+      hint: '没有成交记录：登记后重跑 review',
+    };
+  }
+
+  const groups = groupFills(fillRows);
+  const codes = new Set([...groups.keys(), ...plans.keys()]);
+
+  // 行情：每只票取一次日 K，T+1 / T+3 都从同一份序列里定位，不额外维护日历。
+  const series = new Map();
+  let policyError = null;
+  try {
+    policy.assertDataSource(tenant, 'tencent');
+    policy.assertNetwork(tenant, 'public-quotes');
+  } catch (err) {
+    policyError = err.message;
+  }
+
+  const rows = [];
+  const collected = { 'planned-executed': [], 'planned-missed': [], adhoc: [], 'plan-only': [] };
+
+  for (const code of codes) {
+    const plan = plans.get(code) || null;
+    const group = groups.get(code) || null;
+    const { category, note } = classify(plan, group);
+
+    let t1 = null;
+    let d3 = null;
+    if (group && !policyError) {
+      if (!series.has(code)) {
+        try {
+          series.set(code, await quotes.fetchDaily(code, { count: 60, fetchImpl: deps.fetchImpl }));
+        } catch (err) {
+          series.set(code, { error: err.message });
+        }
+      }
+      const s = series.get(code);
+      if (s && s.error) {
+        t1 = { outcome: 'unknown', reason: `取数失败：${s.error}` };
+        d3 = { outcome: 'unknown', reason: `取数失败：${s.error}` };
+      } else if (s) {
+        const after = s.rows.filter((r) => r.date > date);
+        const side = group.buys.length ? 'buy' : 'sell';
+        const price = group.buys.length ? group.buyVwap : group.sellVwap;
+        t1 = judge({ side, price, bar: after[RESULT_OFFSET - 1], offset: RESULT_OFFSET });
+        d3 = judge({ side, price, bar: after[ADHOC_HORIZON - 1], offset: ADHOC_HORIZON });
+      }
+    } else if (group && policyError) {
+      t1 = { outcome: 'unknown', reason: `策略拒绝：${policyError}` };
+      d3 = { outcome: 'unknown', reason: `策略拒绝：${policyError}` };
+    }
+
+    const target = (plan && plan.target) || (group && group.name ? `${group.name}（${code}）` : code);
+    const noteParts = [note];
+    // 当时的理由原样带出来：复盘的价值一半在「看见自己当时怎么想的」。
+    if (plan && plan.why) noteParts.push(`理由: ${plan.why}`);
+    if (t1 && t1.reason && t1.outcome !== 'win') noteParts.push(t1.reason);
+    const row = {
+      time: group ? group.firstTime : null,
+      target,
+      code,
+      planAction: plan ? plan.action : null,
+      planWhy: plan ? plan.why : null,
+      planExpectation: plan ? plan.expectation : null,
+      trades: group ? tradesText(group) : null,
+      category,
+      t1: t1 ? t1.outcome : null,
+      d3: d3 ? d3.outcome : null,
+      t1Text: t1 ? `${t1.outcome}${t1.close ? `（${t1.close}）` : ''}` : '—',
+      d3Text: category === 'adhoc' && d3 ? `${d3.outcome}${d3.close ? `（${d3.close}）` : ''}` : '—',
+      note: noteParts.filter(Boolean).join('；'),
+    };
+    rows.push(row);
+    collected[category].push(row);
+  }
+
+  rows.sort((a, b) => String(a.time || '99:99').localeCompare(String(b.time || '99:99')));
+
+  const decided = (list) => list.map((r) => r.t1).filter((o) => o === 'win' || o === 'lose');
+  const decidedD3 = (list) => list.map((r) => r.d3).filter((o) => o === 'win' || o === 'lose');
+  const plannedRate = rate(decided(collected['planned-executed']));
+  const adhocRate = rate(decided(collected.adhoc));
+  const adhocD3Rate = rate(collected.adhoc.filter((r) => r.d3).map((r) => r.d3).filter((o) => o === 'win' || o === 'lose'));
+
+  const counts = {
+    'planned-executed': collected['planned-executed'].length,
+    'planned-missed': collected['planned-missed'].length,
+    adhoc: collected.adhoc.length,
+    'plan-only': collected['plan-only'].length,
+  };
+
+  const notes = [];
+  for (const [key, label] of [['planned', plannedRate], ['adhoc', adhocRate]]) {
+    if (label.total > 0 && label.total < MIN_SAMPLE) notes.push(`${key === 'planned' ? '计划单' : '临时单'}只有 ${label.total} 笔可判，样本不足，只记录不下结论`);
+  }
+  if (counts.adhoc > 0 && adhocD3Rate.total < counts.adhoc) {
+    notes.push(`临时单里有 ${counts.adhoc - adhocD3Rate.total} 笔还没满 ${ADHOC_HORIZON} 个交易日，3 日结果待补`);
+  }
+  if (plans.size === 0) notes.push('当日及之前 14 天没有任何计划条目：全部成交都会被记为临时单');
+
+  const summary = { counts, plannedRate, adhocRate, adhocD3Rate, notes };
+  const markdown = render({ date, rows, summary });
+  const file = save ? saveReview({ home, member, date, markdown }) : null;
+
+  return {
+    app: APP,
+    command: 'review',
+    status: 'ok',
+    date,
+    counts,
+    rates: {
+      planned: plannedRate,
+      adhoc: adhocRate,
+      adhocD3: adhocD3Rate,
+    },
+    rows,
+    markdown,
+    file,
+  };
+}
+
+module.exports = {
+  APP,
+  PLAN_LOOKBACK_DAYS,
+  RESULT_OFFSET,
+  ADHOC_HORIZON,
+  MIN_SAMPLE,
+  CATEGORIES,
+  planMap,
+  groupFills,
+  classify,
+  judge,
+  render,
+  buildReview,
+  saveReview,
+  vwap,
+};

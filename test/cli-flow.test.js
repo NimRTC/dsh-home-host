@@ -102,7 +102,7 @@ test('CLI: an old tenant is refused, then app upgrade --confirm opens exactly th
   await assert.rejects(() => run(['stock', 'remind', ...base]), /capability denied: commands "remind"/);
 
   const dry = JSON.parse((await run(['app', 'upgrade', 'stock', ...base])).output);
-  assert.deepEqual(dry.added.commands, ['month', 'import', 'remind']);
+  assert.deepEqual(dry.added.commands, ['month', 'import', 'remind', 'fills', 'review']);
   assert.deepEqual(dry.added.dataSources, [], '不擅自扩大数据源白名单');
   assert.deepEqual(dry.notGranted.dataSources, ['eastmoney', 'akshare'], '差异要报出来，但不自动加白');
   assert.match(dry.hint, /notGranted/);

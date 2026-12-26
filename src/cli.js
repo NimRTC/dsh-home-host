@@ -39,8 +39,13 @@ function help() {
     '  homehost app upgrade <app> [--confirm]        # add newly declared capabilities to tenant.json',
     '  homehost stock record --target <t> --expectation <e> --invalidation <i>',
     '                        --confidence <1-5> --verify-at <YYYY-MM-DD> [--setup <类型>] [--id <exp-id>] [--date <d>]',
+    '                        [--action <买入|加仓|减仓|清仓|不动|观察>] [--why <一句话：为什么是这只>]',
     '  homehost stock record --draft <json>',
     '                        # 类型: 趋势跟随 | 事件驱动 | 超跌反弹 | 板块轮动 | 逆势防守（省略记「未标注」）',
+    '  homehost stock fills --from <file.csv|json> [--date <d>] [--confirm]',
+    '                        # 登记实际成交；默认干跑。0 价/0 量的重复行自动丢弃',
+    '  homehost stock review [--date <d>] [--save]',
+    '                        # 计划 vs 成交：计划内执行 / 计划内未执行 / 临时单 / 不动观察',
     '  homehost stock verify [--date <d>] [--id <exp-id>]   # build backfill draft',
     '  homehost stock verify --confirm --id <exp-id> --result <命中|部分命中|未命中|未验证>',
     '                        --attribution <环境误判|板块节奏错|个股事件|执行纪律|纯随机噪声>',
@@ -149,7 +154,7 @@ async function run(argv, options = {}) {
   if (group === 'stock') {
     const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });
     const t = tenant.loadTenant(home, m, 'stock');
-    if (!sub) throw new Error(`usage: homehost stock record|verify|report|month|import|remind\n${help()}`);
+    if (!sub) throw new Error(`usage: homehost stock record|verify|report|month|import|remind|fills|review\n${help()}`);
     policy.assertCommand(t, sub);
     const result = await stockApp.run({ command: sub, member: m, home, tenant: t, flags, rest, deps: options.deps || {} });
     return { code: 0, output: JSON.stringify(result) };

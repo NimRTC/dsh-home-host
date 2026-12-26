@@ -6,8 +6,10 @@ const ledger = require('./ledger');
 const quotes = require('./quotes');
 const weeklyReport = require('./report');
 const importer = require('./importer');
+const fills = require('./fills');
+const review = require('./review');
 const reminder = require('./remind');
-const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP } = require('./taxonomy');
+const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP, ACTIONS } = require('./taxonomy');
 
 const APP = 'stock';
 
@@ -19,7 +21,7 @@ const manifest = {
     // that the app stays inside this list; picking a provider is an app detail.
     dataSources: ['tencent', 'eastmoney', 'akshare'],
     network: ['public-quotes'],
-    commands: ['record', 'verify', 'report', 'month', 'import', 'remind'],
+    commands: ['record', 'verify', 'report', 'month', 'import', 'remind', 'fills', 'review'],
   },
   contextProviders: {
     record: ['draft'],
@@ -87,7 +89,20 @@ function normalizeDraft(input = {}, { date }) {
   if (setup !== UNTAGGED_SETUP && !SETUPS.includes(setup)) {
     throw new Error(`类型必须是 ${SETUPS.join(' / ')}（省略则记「${UNTAGGED_SETUP}」），收到「${setup}」`);
   }
-  return { target, setup, expectation, invalidation, confidence, verifyAt };
+  // 动作可选：不写就只记「预期」，写了才能判「按没按计划执行」。只收六个法定值。
+  const actionRaw = input.action === undefined || input.action === null ? '' : String(input.action).trim();
+  let action = null;
+  if (actionRaw) {
+    if (!ACTIONS.includes(actionRaw)) {
+      throw new Error(`动作必须是 ${ACTIONS.join(' / ')}（省略则不写这一行），收到「${actionRaw}」`);
+    }
+    action = actionRaw;
+  }
+  // 选票理由：为什么是这一只，而不是板块里别的。一句话，人话，不设枚举——
+  // 同一件事造两套标签（类型 + 理由tag）迟早打架；可统计的轴仍然是「类型」。
+  const whyRaw = input.why === undefined || input.why === null ? '' : String(input.why).trim();
+  if (whyRaw.length > 120) throw new Error(`选票理由太长（${whyRaw.length} 字）：一句话说清为什么是这只，不要写成小作文`);
+  return { target, setup, action, why: whyRaw || null, expectation, invalidation, confidence, verifyAt };
 }
 
 /** F1: append one entry to data/<member>/stock/ledger/YYYY-MM-DD.md. */
@@ -105,6 +120,8 @@ function record({ home, member, draft = {}, date = localDate(), now = new Date()
     id: res.id,
     date,
     setup: entry.setup,
+    action: entry.action,
+    why: entry.why,
     file: res.file,
     entries: res.count,
     remaining: res.remaining,
@@ -276,6 +293,28 @@ async function importList({ home, member, flags = {} }) {
   return { app: APP, command: 'import', ...result };
 }
 
+/** 阶段 2.5：登记实际成交（干跑默认，--confirm 才落盘）。 */
+function fillsCmd({ home, member, flags = {} }) {
+  if (!flags.from || flags.from === true) throw new Error('--from 需要成交明细文件（券商导出 CSV / JSON，或截图整理出的行）');
+  return fills.buildFills({
+    home,
+    member,
+    date: flags.date && flags.date !== true ? String(flags.date) : null,
+    from: String(flags.from),
+    confirm: flags.confirm === true || flags.confirm === 'true',
+  });
+}
+
+/** 阶段 2.5：当日复盘——计划 vs 成交，四分类 + T+1 / 3 日结果。 */
+async function reviewCmd({ home, member, tenant, flags = {}, deps = {} }) {
+  const date = flags.date ? assertDate(String(flags.date), 'date') : localDate();
+  return review.buildReview({
+    home, member, tenant, date,
+    save: flags.save === true || flags.save === 'true',
+    deps,
+  });
+}
+
 /** 阶段 2：工作日盘后提醒。只判断与提醒，不生成也不写任何预期。 */
 async function remind({ home, member, tenant, flags = {}, deps = {}, now = new Date() }) {
   const date = flags.date ? assertDate(String(flags.date), 'date') : null;
@@ -297,6 +336,8 @@ function draftFromFlags(flags) {  if (flags.draft) {
     id: typeof flags.id === 'string' ? flags.id : undefined,
     target: flags.target,
     setup: flags.setup,
+    action: flags.action,
+    why: flags.why,
     expectation: flags.expectation,
     invalidation: flags.invalidation,
     confidence: flags.confidence,
@@ -319,16 +360,19 @@ async function run(ctx) {
   if (command === 'report') return report(ctx);
   if (command === 'month') return month(ctx);
   if (command === 'import') return importList({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
+  if (command === 'fills') return fillsCmd({ home: ctx.home, member: ctx.member, flags: ctx.flags || {} });
+  if (command === 'review') return reviewCmd(ctx);
   if (command === 'remind') return remind(ctx);
   return runPlaceholder({ command });
 }
 
 module.exports = {
   manifest,
-  commands: ['record', 'verify', 'report', 'month', 'import', 'remind'],
+  commands: ['record', 'verify', 'report', 'month', 'import', 'remind', 'fills', 'review'],
   results: RESULTS,
   attributions: ATTRIBUTIONS,
   setups: SETUPS,
+  actions: ACTIONS,
   run,
   runPlaceholder,
   record,
@@ -336,6 +380,8 @@ module.exports = {
   report,
   month,
   importList,
+  fillsCmd,
+  reviewCmd,
   remind,
   normalizeDraft,
   checkExpectation,

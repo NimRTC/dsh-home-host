@@ -74,6 +74,22 @@ export function buildArgv(args, opts = {}) {
   if (command === 'remind' && date !== undefined) argv.push('--date', date);
   if (command === 'remind' && log === true) argv.push('--log');
 
+  if (command === 'fills') {
+    if (from === undefined) {
+      throw new Error(
+        'fills 缺 from：需要成交明细文件路径（券商导出的 CSV/JSON，或你把截图里的成交行整理成的文件）。' +
+          '只给用户明确指出的那个文件，不要去券商客户端或别处抓。默认干跑，落盘由用户自己加 --confirm。',
+      );
+    }
+    argv.push('--from', from);
+    if (date !== undefined) argv.push('--date', date);
+  }
+
+  if (command === 'review') {
+    if (date !== undefined) argv.push('--date', date);
+    if (save === true) argv.push('--save');
+  }
+
   if (command === 'import') {
     if (from === undefined) {
       throw new Error(
@@ -149,25 +165,27 @@ export async function apply(ctx) {
       name: 'homehost_stock',
       description:
         'Run the local stock-review ledger (homehost CLI) for the logged-in member: record a post-close ' +
-        'expectation, build a next-day verification draft, render the natural-week report, render the ' +
-        'natural-month report by setup type, or dry-run/confirm a one-way import of an external next-day ' +
-        'list file the user points at (JSON/CSV; a legacy dsh-stock-panel ReviewSnapshot still parses, but it ' +
-        'is no longer the main entry point). The CLI owns all writes and owns identity: it acts as the ' +
-        'machine login session and rejects the call when `member` does not match it, so this tool can never ' +
-        'switch members. It never passes --confirm, because choosing the result and attribution is a human ' +
-        'decision that must not be automated.',
+        'plan entry, build a next-day verification draft, render the natural-week report, render the ' +
+        'natural-month report by setup type, dry-run/confirm a one-way import of an external next-day ' +
+        'list file the user points at, dry-run the fills (actual trades) file the user points at, review ' +
+        'plan-vs-execution for one day, or run the post-close reminder. The CLI owns all writes and owns ' +
+        'identity: it acts as the machine login session and rejects the call when `member` does not match ' +
+        'it, so this tool can never switch members. It never passes --confirm, because recording trades ' +
+        'and choosing the result/attribution are human decisions that must not be automated.',
       parameters: {
         command: {
           type: 'string',
-          enum: ['record', 'verify', 'report', 'month', 'import', 'remind'],
+          enum: ['record', 'verify', 'report', 'month', 'import', 'fills', 'review', 'remind'],
           required: true,
           description:
-            'record = write today\'s expectation; verify = build the backfill draft for one entry (no --confirm); ' +
+            'record = write today\'s plan entry; verify = build the backfill draft for one entry (no --confirm); ' +
             'report = render the natural-week report (Mon–Sun); month = render the natural-month report with ' +
-            'per-setup hit rates; import = dry-run a one-way import of the list file the user names (no --confirm, so ' +
-            'nothing is written; the user confirms with the CLI); remind = post-close check for a trading day ' +
-            '(is it a trading day, has today been recorded, what is due for backfill) — it never generates or ' +
-            'writes an expectation, it only tells the user what to do next.',
+            'per-setup hit rates; import = dry-run a one-way import of the list file the user names (no --confirm); ' +
+            'fills = dry-run registering the actual-trades file the user names (no --confirm); ' +
+            'review = compare that day\'s plan against its fills and classify each line as planned-executed / ' +
+            'planned-missed / adhoc (off-plan) / plan-only, with T+1 and 3-day outcomes; ' +
+            'remind = post-close check for a trading day (is it a trading day, has today been recorded, what is ' +
+            'due for backfill) — it never generates or writes a plan, it only tells the user what to do next.',
         },
         member: {
           type: 'string',
@@ -182,9 +200,11 @@ export async function apply(ctx) {
           additionalProperties: true,
           description:
             'record only. The five elements as one object: target, expectation, invalidation, confidence (1-5), ' +
-            'verifyAt (YYYY-MM-DD, not earlier than the record date). Optional `setup` labels the playbook and ' +
-            'must be one of 趋势跟随 / 事件驱动 / 超跌反弹 / 板块轮动 / 逆势防守; omit it rather than inventing ' +
-            'a new label. Ask the user for the five elements; never invent one.',
+            'verifyAt (YYYY-MM-DD, not earlier than the record date). Optional `action` is what the user plans to ' +
+            'do (买入 / 加仓 / 减仓 / 清仓 / 不动 / 观察) — without it nobody can judge "did they follow the plan"; ' +
+            'optional `why` is one sentence on why this name rather than another in the same sector (max 120 ' +
+            'chars); optional `setup` labels the playbook and must be one of 趋势跟随 / 事件驱动 / 超跌反弹 / ' +
+            '板块轮动 / 逆势防守. Omit rather than inventing any of them, and never invent the five elements.',
         },
         date: {
           type: 'string',

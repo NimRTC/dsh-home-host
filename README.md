@@ -42,6 +42,13 @@ node bin/homehost.js stock record \
   --expectation "若明日收盘站上 MA5 则延续" \
   --invalidation "收盘跌破 MA5"
 
+# 3b) 交易计划：多写两行——动作（做什么）+ 选票理由（为什么是这只）
+node bin/homehost.js stock record \
+  --target "西安奕材（688783）" --confidence 3 --verify-at 2026-12-30 \
+  --action 加仓 --why "跟踪过的票，跌破 15 认为安全边际够" \
+  --expectation "若明日不破 13.60 则逐步回到 15 上方" \
+  --invalidation "收盘跌破 13.00 或连续两日缩量新低"
+
 # 4) 次日生成回填草稿（只给客观数据与候选），人工确认后落盘
 node bin/homehost.js stock verify --date 2026-12-25
 node bin/homehost.js stock verify --date 2026-12-25 \
@@ -59,6 +66,12 @@ node bin/homehost.js stock import --from D:\plan\list.json --resolve D:\plan\res
 # 7) 工作日盘后提醒（只判断该做什么，不生成预期）
 node bin/homehost.js stock remind            # 今天要不要复盘、哪几条到期/逾期
 node bin/homehost.js stock remind --log      # 定时任务用：真提醒时留一行审计
+
+# 7b) 当天复盘：登记实际成交 → 对照计划（计划内执行 / 计划内未执行 / 临时单 / 不动观察）
+node bin/homehost.js stock fills --from D:\plan\fills-2026-12-25.csv            # 干跑：丢 0 价行、判重、逐行预览
+node bin/homehost.js stock fills --from D:\plan\fills-2026-12-25.csv --confirm  # 落盘到 <member>/stock/fills/
+node bin/homehost.js stock review --date 2026-12-25                            # 只打印
+node bin/homehost.js stock review --date 2026-12-25 --save                     # 写 reviews/2026-12-25.md
 
 # 8) 环境自检（装完先跑一次；出问题先跑它，再怀疑功能）
 node bin/homehost.js doctor                  # node/数据根/身份/账本/时区/日历/提醒 七项
@@ -186,6 +199,9 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 自然周周报（概览/把握分校准/归因分布/逾期缺口/纪律自检） | 已实现 | `src/apps/stock/report.js` |
 | 自然月月报（按 setup 类型统计命中率与样本量、把握分校准、逾期缺口） | 已实现 | `src/apps/stock/report.js`、`.dsh/skills/stock-monthly-report` |
 | 外部清单导入（JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；`dsh-stock-panel` 的 `ReviewSnapshot` 已降级为兼容格式；条目带 `- 来源:` 行，同日重复导入按来源ID/内容指纹判重幂等，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
+| 交易计划两行：`- 动作:`（买入/加仓/减仓/清仓/不动/观察）与 `- 选票理由:`（一句话，≤120 字）；老条目不受影响 | 已实现 | `src/apps/stock/ledger.js`、`test/stock-review.test.js` |
+| 成交登记 `stock fills`（CSV/JSON/截图行 → 干跑 → `--confirm`；0 价 0 量重复行丢弃、同向判重幂等、一行不合规整批拒绝） | 已实现 | `src/apps/stock/fills.js`、`test/stock-fills.test.js` |
+| 当日复盘 `stock review`（计划 vs 成交四分类：计划内执行 / 计划内未执行 / 临时单 / 不动观察；胜负按 **T+1 收盘**，临时单另看 3 日；取不到价写 pending 不估算） | 已实现 | `src/apps/stock/review.js`、`test/stock-review.test.js` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 环境自检（`doctor`：node/数据根/身份/账本/时区/日历/提醒七项；读回定时器命令行比对数据根与 node 路径；不需要登录） | 已实现 | `src/doctor.js`、`test/doctor.test.js`、`plugin.mjs` 的 `homehost_doctor` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
