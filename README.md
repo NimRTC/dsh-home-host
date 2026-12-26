@@ -85,7 +85,13 @@ node scripts/selfcheck-stock.js               # 25 步 + 8 项核对，失败会
 node bin/homehost.js member login runshine --pin <pin> --ttl-hours 720
 node bin/homehost.js doctor                   # identity 一行写会话剩多少小时，不足 48 小时告警
 node scripts/selfcheck-stock.js --offline     # 不联网版
+
+# 10) L2 旁路取证（只读本机 PostgreSQL 里的 L2 落库；不进 dataSources 白名单）
+node scripts/l2-evidence.js --symbol 600487 --date 2026-12-21
+node scripts/l2-evidence.js --symbol 600487 --date 2026-12-21 --at 13:52:40@38.81 --at 14:48:00@38.68 --window 3
 ```
+
+L2 取证为什么要旁路、覆盖哪些票、只读怎么保证，见 `docs/06-trade-review.md` 第 5b 节。连接参数走 `L2PG_*` 环境变量或 `<HOMEHOST_HOME>/_secrets/l2pg.json`（仓库里没有任何库口令）。
 
 导入为什么默认干跑：外部清单里通常**没有把握分**，给过来的剧本也常是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行来源标记（`- 来源:`，带稳定 id 的再补 `- 来源ID:` 用于判重），预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
 
