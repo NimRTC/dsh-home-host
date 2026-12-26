@@ -66,6 +66,7 @@ node bin/homehost.js stock import --from D:\plan\list.json --resolve D:\plan\res
 # 7) 工作日盘后提醒（只判断该做什么，不生成预期）
 node bin/homehost.js stock remind            # 今天要不要复盘、哪几条到期/逾期
 node bin/homehost.js stock remind --log      # 定时任务用：真提醒时留一行审计
+# 提醒里同时报持仓要处理的事：已跌破止损 / 已满时限（或剩 1 日）/ R4 已吐出全部浮盈；声明等解套的只报位置
 
 # 7b) 当天复盘：登记实际成交 → 对照计划（计划内执行 / 计划内未执行 / 临时单 / 不动观察 / 日内T）
 node bin/homehost.js stock fills --from D:\plan\fills-2026-12-25.csv            # 干跑：丢 0 价行、判重、逐行预览
@@ -76,6 +77,10 @@ node bin/homehost.js stock review --date 2026-12-25 --save                     #
 # 8) 环境自检（装完先跑一次；出问题先跑它，再怀疑功能）
 node bin/homehost.js doctor                  # node/数据根/身份/账本/时区/日历/提醒 七项
 node bin/homehost.js doctor --json           # 同上，给模型或脚本读
+
+# 9) 端到端自检：临时数据根里把 9 条命令各跑一遍 + 8 项交叉核对（改完代码先跑它）
+node scripts/selfcheck-stock.js               # 23 步 + 8 项核对，失败会打印那一步的真实输出
+node scripts/selfcheck-stock.js --offline     # 不联网版
 ```
 
 导入为什么默认干跑：外部清单里通常**没有把握分**，给过来的剧本也常是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行来源标记（`- 来源:`，带稳定 id 的再补 `- 来源ID:` 用于判重），预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。

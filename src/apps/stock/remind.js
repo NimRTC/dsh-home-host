@@ -10,6 +10,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ledger = require('./ledger');
 const report = require('./report');
+const positionsStore = require('./positions');
+const review = require('./review');
 const { resolveMemberPath } = require('../../tenant');
 
 const LOOKBACK_DAYS = 21; // 回看三周，足够覆盖「逾期」与「未到期待回填」
@@ -106,6 +108,22 @@ async function buildReminder({ home, member, tenant, date, now = new Date(), log
 
   const early = calendar && isTradingDay === true && day === fmtLocal(now) && beforeClose(now);
 
+  // 止损与时限是每天收盘都要看的，不该只活在 `stock review` 里：盘后提醒顺手把
+  // 已跌破止损、已到期（或剩 1 日）、R4 已触发但没声明的仓报出来。
+  // 这里复用 review.buildPositions，口径与复盘第 4 节完全同一份，不另写一套。
+  let positionBrief = null;
+  let positionProblems = [];
+  if (!calendarError) {
+    try {
+      positionProblems = await review.positionProblems({
+        home, member, date: day, tenant, deps,
+      });
+      positionBrief = positionProblems.summary;
+    } catch (err) {
+      positionBrief = { error: err.message };
+    }
+  }
+
   const reasons = [];
   if (calendarError) reasons.push(REASONS.CALENDAR_UNKNOWN);
   if (isTradingDay === false) reasons.push(REASONS.NOT_TRADING_DAY);
@@ -120,16 +138,24 @@ async function buildReminder({ home, member, tenant, date, now = new Date(), log
   const shouldRemind = isTradingDay === true && !early
     && (recordedToday === 0 || due.length > 0 || overdueRows.length > 0);
 
-  const message = composeMessage({
+  const posLine = positionProblems && positionProblems.items && positionProblems.items.length
+    ? `持仓要处理：${positionProblems.items.map((i) => `${i.target} ${i.text}`).join('；')}。`
+    : (positionProblems && positionProblems.summary && positionProblems.summary.held
+      ? `持仓 ${positionProblems.summary.held} 只，今天没有碰到止损或时限。`
+      : '');
+  const message = [composeMessage({
     isTradingDay,
     calendarError,
     recordedToday,
     pendingDue: due.length,
     overdue: overdueRows.length,
     early,
-  });
+  }), posLine].filter(Boolean).join(' ');
 
   const hasBackfill = due.length > 0 || overdueRows.length > 0;
+  // 持仓有问题时，哪怕今天没记录也值得提醒（止损/到期不看你今天记没记）
+  const shouldRemindWithPositions = shouldRemind
+    || (isTradingDay === true && !early && !!(positionProblems && positionProblems.items && positionProblems.items.length));
 
   const result = {
     app: 'stock',
@@ -144,17 +170,18 @@ async function buildReminder({ home, member, tenant, date, now = new Date(), log
     pendingDue: due.length,
     overdue: overdueRows.length,
     overdueUnknown: unknownRows.length,
-    shouldRemind,
+    shouldRemind: shouldRemindWithPositions,
     reasons,
     dueItems: due.map((r) => ({ date: r.date, id: r.id, target: r.target, verifyDate: r.verifyDate })),
     overdueItems: overdueRows.map((r) => ({ date: r.date, id: r.id, target: r.target, verifyDate: r.verifyDate, daysAfter: r.daysAfter })),
     message,
+    positions: positionProblems ? { summary: positionProblems.summary, items: positionProblems.items, waived: positionProblems.waived } : null,
     // 有欠账就先还账，哪怕今天是非交易日；否则只在交易日提醒记录。
-    nextAction: hasBackfill ? 'backfill-first' : (shouldRemind ? 'record-today' : 'nothing'),
+    nextAction: hasBackfill ? 'backfill-first' : (shouldRemindWithPositions ? (positionProblems && positionProblems.items.length ? 'check-positions' : 'record-today') : 'nothing'),
     note: '本命令只判断与提醒，不生成也不写入任何预期；记录与回填仍走 stock record / stock verify。',
   };
 
-  if (log && shouldRemind) {
+  if (log && shouldRemindWithPositions) {
     result.logFile = appendLog({
       home,
       member,

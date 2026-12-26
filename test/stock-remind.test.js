@@ -10,6 +10,16 @@ const members = require('../src/members');
 const tenant = require('../src/tenant');
 const stockApp = require('../src/apps/stock');
 const reminder = require('../src/apps/stock/remind');
+const fills = require('../src/apps/stock/fills');
+/** 成交走真实入口（buildFills + confirm），与生产同一路径。 */
+function addFills(home, date, rows) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homehost-remindfills-'));
+  const file = path.join(dir, 'f.json');
+  fs.writeFileSync(file, JSON.stringify({ date, rows }), 'utf8');
+  const res = fills.buildFills({ home, member: 'alice', date, from: file, confirm: true });
+  assert.equal(res.status, 'recorded');
+  return res;
+}
 
 const CAL_DAYS = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'];
 
@@ -200,4 +210,58 @@ test('--log writes one line only when it actually reminded', async (t) => {
   const text = fs.readFileSync(path.join(home, 'alice', 'stock', 'reminders', '2026-12.log'), 'utf8');
   assert.match(text, /2026-12-24 remind: recordedToday=0/);
   assert.match(text, /action=record-today/);
+});
+
+test('盘后提醒也报持仓止损/时限：跌破止损的仓要出现在提醒里，声明等解套的不算', async (t) => {
+  const home = setup(t);
+  const fills = require('../src/apps/stock/fills');
+  const review = require('../src/apps/stock/review');
+  const day = '2026-12-25';
+  // 12-21 建仓 600 股，12-25 收 213.21 跌穿 240.978 × 96% = 231.34
+  addFills(home, '2026-12-21', [{ time: '09:31:00', symbol: '603893', name: '瑞芯微', side: 'buy', price: 240.978, qty: 600 }]);
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '603893', hold: '短线' } });
+  const bars = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']
+    .map((d, i) => [d, '241', i === 4 ? '213.21' : '236', i === 4 ? '213.21' : '241', '210', '10000']);
+  const deps = { fetchImpl: async (url) => {
+    const m = String(url).match(/param=([a-z]{2}\d{6})/);
+    const symbol = m ? m[1] : '';
+    const body = symbol === 'sh000001' ? { sh000001: { day: bars } } : { [symbol]: { qfqday: bars } };
+    return { ok: true, json: async () => ({ code: 0, data: body }) };
+  } };
+
+  let res = await reminder.buildReminder({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: day, deps,
+  });
+  assert.match(res.message, /持仓要处理/);
+  assert.match(res.message, /603893|瑞芯微/);
+  assert.match(res.message, /已跌破止损/);
+  assert.equal(res.nextAction, 'check-positions');
+  assert.equal(res.positions.items.length > 0, true);
+
+  // 声明等解套后：不再当「要处理」，提醒回到正常口径
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '603893', 'waive-stop': true } });
+  res = await reminder.buildReminder({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: day, deps,
+  });
+  assert.doesNotMatch(res.message, /已跌破止损/);
+  assert.equal(res.positions.items.length, 0);
+  assert.equal(res.positions.summary.waived, 1);
+});
+
+test('逐笔行的止损提示也用登记表口径：只在 position 登记短线，逐笔行照样给止损线（ETF 三位小数）', async (t) => {
+  const home = setup(t);
+  const fills = require('../src/apps/stock/fills');
+  const review = require('../src/apps/stock/review');
+  const day = '2026-12-25';
+  addFills(home, '2026-12-25', [{ time: '14:38:47', symbol: '588060', name: '科创50ETF广发', side: 'buy', price: 0.788, qty: 50000 }]);
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '588060', hold: '短线', days: '3' } });
+  const bars = [['2026-12-24', '0.79', '0.79', '0.79', '0.79', '10000'],
+    ['2026-12-25', '0.788', '0.784', '0.79', '0.78', '10000']];
+  const res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: day,
+    deps: { fetchImpl: async () => ({ ok: true, json: async () => ({ data: { sh588060: { day: bars } } }) }) },
+  });
+  const row = res.rows.find((r) => r.code === '588060');
+  assert.match(row.note, /止损线 0\.756/);
+  assert.doesNotMatch(row.note, /止损线 0\.76（/);
 });

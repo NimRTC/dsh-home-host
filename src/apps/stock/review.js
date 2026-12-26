@@ -275,7 +275,7 @@ function render({ date, rows, summary, fillsWarning, positions }) {
   out.push(`- **口径**：胜负按成交日之后第 ${RESULT_OFFSET} 个交易日收盘价对比成交均价（买入类收盘更高为胜，卖出类收盘更低为胜）；临时单另看第 ${ADHOC_HORIZON} 个交易日。买卖价按当日同向成交的成交量加权。取不到收盘价写 pending/unknown，不估算。`);
   out.push(`- **样本**：可判笔数 < ${MIN_SAMPLE} 时只记数，不下结论。`);
   out.push('- **日内T**：同一标的当日买卖数量相等、净仓位不变时单独成类，按卖价 vs 买价判「降成本 / 抬成本」，不等 T+1；数量不等的买卖不算纯 T，按方向归类。');
-  out.push('- **持仓性质**：计划里写了 `短线` 的，止损线 = 成交均价 × (1 - 4%)，每行都报这一次的位置（离止损多远 / 已触及），只报位置不替你决定卖不卖。');
+  out.push('- **持仓性质**：这一仓登记成 `短线` 的（没登记才看台账条目里的 `- 持仓性质:`），止损线 = **本仓均价** × (1 - 4%)；逐笔行和第 4 节用同一份均价、同一份登记，每行都报这一次的位置（离止损多远 / 已跌破），只报位置不替你决定卖不卖。');
   out.push('- **时限**：短线默认 10 个交易日；登记时用 `--days` 可给个别仓更短的时限（科创50ETF = 3 个交易日，3 日内不能盈利即按止损处理）。到期的提示照报「已满 N 日」。');
   out.push('- **等解套声明**：登记时 `--waive-stop` 表示你本人已决定这仓不止损、等解套；行内标出来，R4 不再当新触发重复计数，位置照报。');
   out.push('- **R4 保本退出**：建仓次日以来盘中出现过浮盈（最高价 > 本仓均价），之后收盘却跌回均价以下，就记「已吐出全部浮盈」。这是你自己定的下限：盈利的票最差也在成本线出掉，不许从浮盈拿到亏损。只报事实，不替你下单。');
@@ -419,6 +419,9 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
   // 持仓：从本仓第一笔买入算起，才能给出「持有第几个交易日」和「按本仓均价算的止损线」。
   const holdings = holdingMap(fillsStore.readAllFills(home, member), date);
   const holdPlans = planMap(home, member, date, HOLD_LOOKBACK_DAYS);
+  // 持仓性质只读一次：逐笔行的止损提示和第 4 节快照必须用同一份口径，否则同一只票
+  // 会出现「逐笔行按台账条目的 hold 判、快照按登记表判」两套说法。
+  const holds = positionsStore.readPositions(home, member);
   // 行情：每只票取一次日 K，T+1 / T+3 都从同一份序列里定位，不额外维护日历。
   const series = new Map();
   let policyError = null;
@@ -473,21 +476,28 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
     // 当时的理由原样带出来：复盘的价值一半在「看见自己当时怎么想的」。
     if (plan && plan.why) noteParts.push(`理由: ${plan.why}`);
     if (t1 && t1.reason && t1.outcome !== 'win') noteParts.push(t1.reason);
-    // 自己定的纪律，自己核对：短线仓的止损线是「成交均价 × (1-4%)」，账本只报位置不替你决定。
-    if (!group?.isT && plan && plan.hold === '短线' && price) {
-      const stop = Number((price * (1 - SHORT_STOP_PCT)).toFixed(2));
+    // 自己定的纪律，自己核对：短线仓的止损线是「本仓均价 × (1-4%)」，账本只报位置不替你决定。
+    // 持仓性质优先认登记表（这一仓），台账条目里的 `- 持仓性质:` 只在没登记时兜底；
+    // 基准价优先用这一仓的累计均价（跨日加仓时才和第 4 节同一口径），没有持仓数据才退回当日成交均价；
+    // 价格小于 1 元的（ETF）留三位小数，否则 0.788 的 96% 会被写成 0.76，看不出位置。
+    const rowHold = (holds.get(code) && holds.get(code).hold) || (plan && plan.hold) || null;
+    const held = holdings.get(code);
+    const base = (held && held.avgCost) || price;
+    if (!group?.isT && rowHold === '短线' && base) {
+      const stop = Number((base * (1 - SHORT_STOP_PCT)).toFixed(base < 1 ? 3 : 2));
       if (t1 && t1.close) {
-        const pct = t1.close / price - 1;
+        // 位置对比的是本仓均价（止损线的基准），不是这一笔的成交价：跨日加仓后两者会不一样。
+        const pct = t1.close / base - 1;
         if (pct <= -SHORT_STOP_PCT) {
-          noteParts.push(`T+1 收盘 ${t1.close}（${(pct * 100).toFixed(1)}%），已触及你定的 -4% 止损线 ${stop}`);
+          noteParts.push(`止损线 ${stop}（本仓均价 -4%），T+1 收盘 ${t1.close}（${(pct * 100).toFixed(1)}%），已跌破`);
         } else {
-          noteParts.push(`止损线 ${stop}（成本 -4%），T+1 收盘 ${t1.close} 高 ${(pct * 100).toFixed(1)}%`);
+          noteParts.push(`止损线 ${stop}（本仓均价 -4%），T+1 收盘 ${t1.close} 差 ${(pct * 100).toFixed(1)}%`);
         }
       } else {
-        noteParts.push(`止损线 ${stop}（成本 -4%），T+1 收盘待补`);
+        noteParts.push(`止损线 ${stop}（本仓均价 -4%），T+1 收盘待补`);
       }
     }
-    if (plan && plan.hold) noteParts.push(`持仓性质: ${plan.hold}`);
+    if (rowHold) noteParts.push(`持仓性质: ${rowHold}`);
     const row = {
       time: group ? group.firstTime : null,
       target,
@@ -513,7 +523,6 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
   rows.sort((a, b) => String(a.time || '99:99').localeCompare(String(b.time || '99:99')));
 
   // 持仓快照：止损线按本仓买入均价算（不是当日均价），时限按本仓持有交易日数算。
-  const holds = positionsStore.readPositions(home, member);
   const positions = await buildPositions({ holdings, plans: holdPlans, holds, series, policyError, deps, date });
 
   const decided = (list) => list.map((r) => r.t1).filter((o) => o === 'win' || o === 'lose');
@@ -566,6 +575,50 @@ async function buildReview({ home, member, tenant, date, save = false, deps = {}
   };
 }
 
+/**
+ * 只算「持仓今天有什么要处理的」：跌破止损 / 到期限 / 只剩 1 日 / R4 触发。
+ * 盘后提醒（remind）用它，口径与复盘第 4 节共用 buildPositions，不另写一套判断，
+ * 否则同一天会出现「复盘说跌破、提醒说没事」这种自相矛盾。
+ */
+async function positionProblems({ home, member, tenant, date, deps = {} }) {
+  const holdings = holdingMap(fillsStore.readAllFills(home, member), date);
+  const holds = positionsStore.readPositions(home, member);
+  let policyError = null;
+  try {
+    policy.assertDataSource(tenant, 'tencent');
+    policy.assertNetwork(tenant, 'public-quotes');
+  } catch (err) {
+    policyError = err.message;
+  }
+  const positions = await buildPositions({
+    holdings, plans: planMap(home, member, date, HOLD_LOOKBACK_DAYS), holds,
+    series: new Map(), policyError, deps, date,
+  });
+  const items = [];
+  for (const p of positions) {
+    if (p.waiveStop) continue;
+    if (p.stop !== null && p.distance !== null && p.distance < 0) {
+      items.push({ code: p.code, target: p.target, kind: 'stop', text: `已跌破止损 ${p.stop}（现价 ${p.lastClose}）` });
+    }
+    if (p.hold === '短线' && p.due) {
+      items.push({ code: p.code, target: p.target, kind: 'due', text: `已满 ${p.limitDays} 个交易日：有启动迹象就写观察续期，没有就放弃` });
+    } else if (p.hold === '短线' && p.heldDays && p.limitDays - p.heldDays === 1) {
+      items.push({ code: p.code, target: p.target, kind: 'due-soon', text: `还剩 1 日（这仓的时限是 ${p.limitDays} 个交易日）` });
+    }
+    if (p.gaveBack) {
+      items.push({ code: p.code, target: p.target, kind: 'r4', text: `已吐出全部浮盈（最高 ${(p.peakGain * 100).toFixed(1)}% → 现在 ${(p.nowGain * 100).toFixed(1)}%）` });
+    }
+  }
+  const waived = positions.filter((p) => p.waiveStop)
+    .map((p) => ({ code: p.code, target: p.target, kind: 'waived', text: '本人已声明等解套，只报位置' }));
+  return {
+    positions,
+    items,
+    waived,
+    summary: { held: positions.length, problems: items.length, waived: waived.length, policyError: policyError || null },
+  };
+}
+
 module.exports = {
   APP,
   PLAN_LOOKBACK_DAYS,
@@ -581,6 +634,8 @@ module.exports = {
   judge,
   render,
   buildReview,
+  buildPositions,
+  positionProblems,
   saveReview,
   vwap,
 };

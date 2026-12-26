@@ -136,7 +136,8 @@ test('record: 持仓性质三值可选，非法值被拒；短打票跌到 -4% �
   const row = res.rows.find((r) => r.code === '688783');
   assert.equal(row.category, 'planned-executed');
   assert.equal(row.hold, '短线');
-  assert.match(row.note, /已触及你定的 -4% 止损线 13\.58/);
+  assert.match(row.note, /止损线 13\.58（本仓均价 -4%）/);
+  assert.match(row.note, /已跌破/);
   assert.match(row.note, /持仓性质: 短线/);
 });
 

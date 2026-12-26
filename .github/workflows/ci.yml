@@ -33,3 +33,6 @@ jobs:
         env:
           # 测试全程不打真实行情接口：需要外网的用例都注入 stub fetch
           HOMEHOST_OFFLINE: '1'
+      # 9 条命令的端到端自检（临时数据根，不碰生产账本；离线跑，不依赖行情源）
+      - name: End-to-end selfcheck (stock)
+        run: node scripts/selfcheck-stock.js --offline
