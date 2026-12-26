@@ -110,6 +110,10 @@ npm pack --pack-destination ./dist                       # 出 tarball（file: �
 dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 ```
 
+**装完还要给 dsh 进程设 `HOMEHOST_HOME`**（指向上面那个仓库外数据根，如 `D:\dsh-data`），再重启 dsh web。
+薄壳是以插件安装目录为 cwd 起 CLI 的，不设就会回落到 `node_modules/dsh-home-host/data`——读不到登录会话（报 `--member alone is not a credential`），
+而且重装插件账本即丢。插件已对这种情况**拒跑**并给出这句提示，不会假装成功。
+
 激活与踩坑记录见 [DSH 薄壳契约](docs/05-dsh-shell.md)。
 
 ### 先看示例

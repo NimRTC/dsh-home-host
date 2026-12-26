@@ -64,6 +64,9 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 三条硬规矩因此是结构性成立的：
 
 - 插件不写文件，落盘全部发生在 CLI 里（数据目录由 `src/tenant.js` 按**模块位置**解析，与 cwd 无关）；
+- 插件**强制要求 `HOMEHOST_HOME`**：薄壳以 `cwd=插件所在目录`（profile 的 `node_modules/dsh-home-host`）起 CLI，
+  `HOMEHOST_HOME` 没设时 CLI 会回落到包内 `./data`——一本空账本（读不到登录会话）而且就躺在 `node_modules` 里，
+  重装插件即消失。所以 `execute()` 在 `HOMEHOST_HOME` 为空时直接报错拒跑，不会"跑通"一个假账本；
 - **代码里没有 `--confirm` 这个开关**，结果与归因只能由人选定，工具层面无法自动化；
 - 非零退出不抛异常、不改写文案，模型看到的就是 CLI 的原始报错（`error: member "nobody" not found` 就是它自己说的）。
 
@@ -85,8 +88,23 @@ CLI 的报错文案是给用户看的：薄壳应原样回述并按提示补问�
 5. **PATH 里 pnpm 的先后会炸 store**：Node 24 的 MSI 自带 corepack 版 `pnpm`，若它排在 `D:\Tools\dsh\node_modules\.bin` 前面，会报
    `ERR_PNPM_VIRTUAL_STORE_DIR_MAX_LENGTH_DIFF`（profile 记录的是 60）。调用 dsh 前把 dsh 自带的 pnpm 12.30.1 放在前面即可。
 6. **`files` 白名单必须加**：否则 `npm pack` 会把 `data/<member>/stock/ledger/*.md` 一起打进包里。现在只发 `bin/ src/ index.js plugin.mjs cordis.patch.yml`。
+7. **数据根会掉进 `node_modules`**：插件进程没设 `HOMEHOST_HOME` 时，`tenant.js` 按模块位置落到
+   `node_modules/dsh-home-host/data`，表现是模型调用一律报 `--member alone is not a credential`（那本空账本里没有会话，
+   不是身份逻辑坏了）。修法是在启动 dsh 的环境里设 `HOMEHOST_HOME` 并重启 dsh web；`plugin.mjs` 已在缺该变量时拒跑并给出这句提示。
+   数据根是"运行时状态"而不是代码，`npm pack` 不会带上它，重装也不会丢——前提是它本来就在仓库外。
 
-剩余一步：把这轮参数在**真实会话**里让模型调一次（本机没有模型凭据，只能验到"工具被注册、调用链通"这一层），
-确认触发词命中后模型确实会走工具而不是自己拼 shell 命令。
+## 2026-12-26 真会话验通（补上上面「剩余一步」）
+
+本机补了模型凭据（`DEEPSEEK_API_KEY`，海马中转 `ANTHROPIC_BASE_URL=https://api.haimacloud.com`）后，
+用 `dsh --profile headless "<prompt>"` 让模型真的走了一次工具链：
+
+- 模型先自己读了 `.dsh/skills/stock-reminder/SKILL.md`（触发词命中 → 读 skill → 调工具，顺序正确）；
+- 再调 `homehost_stock`，返回 `shouldRemind=false / nextAction="nothing" / reasons=["not-trading-day"]`
+  ——**这是真实数据根 `D:\dsh-data` 上的真实判断**（当天 2026-12-26 是周六），不是桩；
+- 同一轮里 `HOMEHOST_HOME` 未设时的分支也验过：调用被拒并回到上面第 7 条那句话，不会读出空账本。
+
+所以「工具被注册、调用链通」到「模型真的会用、并且读的是生产账本」这一段已经闭合。
+剩下的是产品侧 dogfood（连续 5 个交易日真实填写），不是工程缺口。
+
 
 在此之前，三个 skill 可以直接放进任意项目的 `.dsh/skills/`，或由编辑器/代理按同一份文本执行。

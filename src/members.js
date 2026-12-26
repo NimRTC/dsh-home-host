@@ -256,15 +256,15 @@ function resolveMember(home, { token, member, pin } = {}) {
     validateId(member, 'member');
     if (!pin) {
       throw new Error(
-        '--member alone is not a credential: run `homehost member login <name> --pin <pin>` first, ' +
-          'or repeat the command with --pin',
+        `--member alone is not a credential: 在 ${home} 下没有登录会话（这是数据根，不是代码目录）。` +
+          `先在该数据根执行 \`homehost member login ${member} --pin <pin>\`，或重复命令时带上 --pin`,
       );
     }
     authenticate(home, member, pin);
     return member;
   }
 
-  throw new Error('no current member: run `homehost member login <name> --pin <pin>`');
+  throw new Error(`no current member: 在 ${home} 下没有登录会话，run \`homehost member login <name> --pin <pin>\``);
 }
 
 module.exports = {

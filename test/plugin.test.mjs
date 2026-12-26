@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { apply, buildArgv, inject, name } from '../plugin.mjs';
+import { apply, buildArgv, dataRoot, inject, name } from '../plugin.mjs';
 
 test('插件导出 cordis 约定字段', () => {
   assert.equal(name, 'dsh-home-host');
@@ -49,3 +49,18 @@ test('report 只有 save 为 true 才落盘', () => {
     '--save',
   ]);
 });
+
+test('数据根缺失时拒绝执行，而不是回落到包内 ./data', () => {
+  // 插件跑在 node_modules 里的安装目录，回落 ./data 等于把账本放进代码目录，重装就没了
+  assert.equal(dataRoot({}), null);
+  assert.equal(dataRoot({ HOMEHOST_HOME: "   " }), null);
+  assert.equal(dataRoot({ HOMEHOST_HOME: "/srv/dsh-data" }), "/srv/dsh-data");
+});
+
+test('--home 显式传进 CLI，不依赖进程环境里恰好有同一个变量', () => {
+  const argv = buildArgv({ command: "remind", member: "ada" }, { home: "/srv/dsh-data" });
+  assert.deepEqual(argv, ["stock", "remind", "--member", "ada", "--home", "/srv/dsh-data"]);
+  // 不传就不追加，保持旧调用兼容
+  assert.equal(buildArgv({ command: "remind", member: "ada" }).includes("--home"), false);
+});
+

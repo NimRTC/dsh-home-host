@@ -30,12 +30,27 @@ const RESULT_SCHEMA = {
 };
 
 /**
+ * 数据根：只认环境变量 `HOMEHOST_HOME`。
+ *
+ * 为什么必须有、且必须是绝对路径：插件是装在 profile 的 node_modules 里的，工作目录就是安装目录。
+ * 要是让 CLI 用默认的 `./data`，账本会落在 node_modules/dsh-home-host/data —— 一次重装/升级插件
+ * 账本就跟着没了。这与 README「数据根不该和代码同生共死」是同一条规矩，只是换了个入口。
+ * @param {NodeJS.ProcessEnv} env 环境变量，测试可注入。
+ * @returns {string|null} 数据根绝对路径；未设置时返回 null（由调用方报错，不猜默认值）。
+ */
+export function dataRoot(env = process.env) {
+  const value = String(env.HOMEHOST_HOME ?? '').trim();
+  return value || null;
+}
+
+/**
  * 把参数翻成 argv。缺必填项时直接抛错，错误文案本身就是给模型的教学提示。
  * 导出是为了单测能在没有 dsh 依赖的环境里直接校验命令行拼装。
  * @param {object} args 已通过 schema 校验的参数。
+ * @param {{home?: string}} [opts] home 为数据根绝对路径（来自 HOMEHOST_HOME），显式传给 CLI。
  * @returns {string[]} homehost 的子命令与开关。
  */
-export function buildArgv(args) {
+export function buildArgv(args, opts = {}) {
   const { command, member, date, id, draft, save, from, resolve, confirm, log } = args;
   const argv = ['stock', command, '--member', member];
 
@@ -71,6 +86,10 @@ export function buildArgv(args) {
     if (date !== undefined) argv.push('--date', date);
     if (confirm === true) argv.push('--confirm');
   }
+
+  // 数据根显式传：一来不依赖 CLI 恰好在同一进程环境里读到同一个 HOMEHOST_HOME，
+  // 二来报错和日志里能看见到底读的是哪本账。
+  if (opts.home) argv.push('--home', opts.home);
 
   return argv;
 }
@@ -201,7 +220,15 @@ export async function apply(ctx) {
         ],
       },
       async execute(args) {
-        const argv = buildArgv(args);
+        const home = dataRoot();
+        if (!home) {
+          throw new Error(
+            'HOMEHOST_HOME 未设置：本工具不知道该读写哪本账，拒绝执行。' +
+              '插件跑在安装目录里，若回落到默认 ./data，账本会落在 node_modules 下，重装插件就没了。' +
+              '请把 HOMEHOST_HOME 设成仓库外的数据根（如 D:\\dsh-data），然后重启 dsh web。',
+          );
+        }
+        const argv = buildArgv(args, { home });
         const result = await runCli(argv);
         return { command: args.command, ...result };
       },
