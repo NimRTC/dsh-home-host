@@ -59,6 +59,8 @@ const login = run('member login', ['member', 'login', MEMBER, '--pin', '246810',
 const tokenMatch = login.out.match(/[A-Za-z0-9_-]{20,}/);
 const TOKEN = tokenMatch ? tokenMatch[0] : '';
 run('member whoami', ['member', 'whoami', '--token', TOKEN, '--home', HOME], [new RegExp(MEMBER)]);
+run('member login 30 天会话（定时任务用）', ['member', 'login', MEMBER, '--pin', '246810', '--ttl-hours', '720', '--home', HOME], [/expiresAt/]);
+run('member login ttl 越界要拒', ['member', 'login', MEMBER, '--pin', '246810', '--ttl-hours', '721', '--home', HOME], [/1~720/], { expectFail: true });
 
 // ---------- 2. 建租户 ----------
 run('app init stock', ['app', 'init', 'stock', '--member', MEMBER, '--pin', '246810', '--home', HOME], [/stock/i]);

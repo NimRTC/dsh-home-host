@@ -207,7 +207,8 @@ test('collectChecks: 空账本能跑完全部检查，不因某项自己炸而�
 test('doctor 走 CLI：--json 可解析，账本有记录时不报空账本', async (t) => {
   const home = tmpHome(t);
   await run(['member', 'add', 'alice', '--pin', '1111', '--home', home]);
-  await run(['member', 'login', 'alice', '--pin', '1111', '--home', home]);
+  // 用 30 天会话：盘后定时任务靠它，12 小时的会话会在第二天静默失效，doctor 会警告
+  await run(['member', 'login', 'alice', '--pin', '1111', '--ttl-hours', '720', '--home', home]);
   await run(['app', 'init', 'stock', '--member', 'alice', '--home', home]);
   await run(['stock', 'record', '--target', '招商银行（600036）', '--expectation', '若明日收盘站上 MA5 则确认反弹',
     '--invalidation', '跌破 32 元', '--confidence', '3', '--verify-at', '2026-12-28',
@@ -228,4 +229,35 @@ test('doctor 走 CLI：--json 可解析，账本有记录时不报空账本', as
   assert.match(human.output, /homehost doctor — 数据根/);
   assert.match(human.output, /\[ok\]\s+identity/);
   assert.match(human.output, /结论：/);
+});
+
+test('会话只剩 12 小时时 doctor 要警告（盘后定时任务靠它，过期会静默失败）', async (t) => {
+  const home = tmpHome(t);
+  await run(['member', 'add', 'alice', '--pin', '1111', '--home', home]);
+  await run(['member', 'login', 'alice', '--pin', '1111', '--home', home]);
+  const { output } = await run(['doctor', '--home', home], {
+    deps: { runCmd: async () => ({ ok: false, stdout: '', error: 'skip' }), fetchImpl: async () => { throw new Error('offline'); } },
+  });
+  assert.match(output, /\[warn\]\s+identity/);
+  assert.match(output, /会话只剩/);
+  assert.match(output, /--ttl-hours 720/);
+});
+
+test('login --ttl-hours 的边界：720 可以，0 和 721 被拒', async (t) => {
+  const home = tmpHome(t);
+  await run(['member', 'add', 'alice', '--pin', '1111', '--home', home]);
+  const ok = await run(['member', 'login', 'alice', '--pin', '1111', '--ttl-hours', '720', '--home', home]);
+  assert.equal(ok.code, 0);
+  const parsed = JSON.parse(ok.output);
+  const hours = (new Date(parsed.expiresAt).getTime() - Date.now()) / 3600000;
+  assert.ok(hours > 718 && hours <= 720, `期望约 720 小时，实际 ${hours.toFixed(1)}`);
+
+  for (const bad of ['0', '721', '1.5']) {
+    // 参数错直接抛，不返回 code：CLI 一贯如此，错参数不该被当成正常输出
+    await assert.rejects(
+      () => run(['member', 'login', 'alice', '--pin', '1111', '--ttl-hours', bad, '--home', home]),
+      /1~720/,
+      `${bad} 应该被拒`,
+    );
+  }
 });

@@ -108,9 +108,18 @@ function checkIdentity({ home }) {
   const names = list.map((m) => m.name).join(', ');
   if (!session) {
     return check('identity', LEVELS.WARN, `${list.length} 个成员（${names}），本机没有有效会话`,
-      '本机会话 12 小时过期，过期后一律报「没有登录会话」：重新 member login <name> --pin <pin> 即可。');
+      '本机会话默认 12 小时过期，过期后一律报「没有登录会话」：重新 member login <name> --pin <pin> 即可。'
+      + '要让周一至五的盘后定时提醒不因会话过期静默失败，登录时加 --ttl-hours 720（30 天上限，到期再登一次）。');
   }
-  return check('identity', LEVELS.OK, `${list.length} 个成员（${names}），当前登录 ${session.member}（有效至 ${fmtLocal(session.expiresAt)}）`);
+  // 定时提醒靠的正是这个会话：只剩不到 2 天时提前警告，别等它某天悄悄跑不动。
+  const leftMs = new Date(session.expiresAt).getTime() - Date.now();
+  const leftHours = Math.round(leftMs / 3600000);
+  if (leftMs < 48 * 3600000) {
+    return check('identity', LEVELS.WARN,
+      `${list.length} 个成员（${names}），当前登录 ${session.member}，会话只剩 ${leftHours} 小时（有效至 ${fmtLocal(session.expiresAt)}）`,
+      '盘后提醒用的就是这个会话：续一次 member login <name> --pin <pin> --ttl-hours 720。');
+  }
+  return check('identity', LEVELS.OK, `${list.length} 个成员（${names}），当前登录 ${session.member}（有效至 ${fmtLocal(session.expiresAt)}，剩 ${leftHours} 小时）`);
 }
 
 /** 账本：每个成员记了多少天、多少条。空账本是最常见的"读错根"的表征。 */

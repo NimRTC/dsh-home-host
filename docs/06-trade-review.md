@@ -119,7 +119,16 @@ homehost stock review [--date YYYY-MM-DD] [--save]
 | ETF 小数位 | 价格 < 1 元留三位 | 0.756 被写成 0.76 |
 | 月报 | 只统计台账；执行质量指向周报/逐日复盘 | 月报再算一遍会成第二套口径 |
 
-回归手段：`node scripts/selfcheck-stock.js`（9 条命令 23 步 + 8 项交叉核对，CI 里离线跑）。
+回归手段：`node scripts/selfcheck-stock.js`（9 条命令 25 步 + 8 项交叉核对，CI 里离线跑）。
+
+## 4f. 定时提醒别被会话过期悄悄掐掉（2026-12-27 自检发现）
+
+`HomeHost Stock Remind` 用的是「本机当前会话」，而 `member login` 默认只发 **12 小时**。也就是说：装完第二天，15:10 的提醒会因为「没有登录会话」失败，而且计划任务失败不会弹窗——等于提醒静默消失。
+
+- `member login <name> --pin <pin> --ttl-hours <1-720>`：给定时任务发一个 30 天会话（上限硬编码 720 小时，避免出现永久凭据）
+- `doctor` 的 identity 一行现在会写「剩 N 小时」，不足 48 小时直接告警并给出续期命令
+- 到期续一次即可：`member login runshine --pin <pin> --ttl-hours 720`
+
 
 ## 5. 结果口径（2026-12-27 本人定）
 

@@ -30,7 +30,7 @@ function help() {
     '  homehost doctor [--json]                      # 环境自检：node / 数据根 / 身份 / 账本 / 时区 / 日历 / 提醒',
     '  homehost member add <name> --pin <pin>',
     '  homehost member list',
-    '  homehost member login <name> --pin <pin>      # issue a 12h session for this machine',
+    '  homehost member login <name> --pin <pin> [--ttl-hours <1-720>]  # 默认 12h；定时任务用 720（30 天）',
     '  homehost member logout [--token <t>]          # default: drop the current machine session',
     '  homehost member passwd <name> --old <pin> --new <pin>  # 改 PIN；旧会话全部失效',
     '  homehost member whoami [--token <t>] [--member <name>]',
@@ -110,8 +110,17 @@ async function run(argv, options = {}) {
     }
     if (sub === 'login') {
       const name = rest[0] || flags.member;
-      if (!name || !flags.pin) throw new Error('usage: member login <name> --pin <pin>');
-      const s = members.login(home, name, flags.pin);
+      if (!name || !flags.pin) throw new Error('usage: member login <name> --pin <pin> [--ttl-hours <1-720>]');
+      // 定时任务每天自己跑，没人会记得天天重新登录：允许换一个更长的会话，
+      // 但给上限（720 小时 = 30 天），避免出现「永远不会过期」的凭据。
+      let ttlHours = null;
+      if (flags['ttl-hours'] !== undefined) {
+        ttlHours = Number(flags['ttl-hours']);
+        if (!Number.isInteger(ttlHours) || ttlHours < 1 || ttlHours > 720) {
+          throw new Error(`会话时长要是 1~720 小时之间的整数，收到「${flags['ttl-hours']}」`);
+        }
+      }
+      const s = members.login(home, name, flags.pin, ttlHours ? ttlHours * 3600 * 1000 : undefined);
       return { code: 0, output: JSON.stringify(s) };
     }
     if (sub === 'passwd') {

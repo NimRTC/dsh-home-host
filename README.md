@@ -79,7 +79,11 @@ node bin/homehost.js doctor                  # node/数据根/身份/账本/时�
 node bin/homehost.js doctor --json           # 同上，给模型或脚本读
 
 # 9) 端到端自检：临时数据根里把 9 条命令各跑一遍 + 8 项交叉核对（改完代码先跑它）
-node scripts/selfcheck-stock.js               # 23 步 + 8 项核对，失败会打印那一步的真实输出
+node scripts/selfcheck-stock.js               # 25 步 + 8 项核对，失败会打印那一步的真实输出
+
+# 9b) 定时提醒靠本机会话：默认 12 小时会第二天就静默失效，用长会话登录（上限 30 天）
+node bin/homehost.js member login runshine --pin <pin> --ttl-hours 720
+node bin/homehost.js doctor                   # identity 一行写会话剩多少小时，不足 48 小时告警
 node scripts/selfcheck-stock.js --offline     # 不联网版
 ```
 
