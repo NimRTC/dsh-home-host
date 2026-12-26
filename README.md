@@ -72,7 +72,17 @@ pwsh -File scripts\reminder-windows.ps1 -Member alice -DryRun   # 先看会注�
 pwsh -File scripts\reminder-windows.ps1 -Member alice           # 周一至周五 15:10
 ```
 
-非交易日会安静退出（但有欠账仍会说出来），没到收盘不发；Linux 上换成 crontab 的同一条命令即可（见 [docs/05](docs/05-dsh-shell.md)）。
+Linux（含将来从 Windows 迁过去）用同一份口径的 crontab 安装器，别手写 `crontab -e`：
+
+```bash
+./scripts/reminder-linux.sh --member alice --dry-run   # 先看会写哪一行（含 node 路径与时区）
+./scripts/reminder-linux.sh --member alice             # 幂等写入：重复执行只有一行
+./scripts/reminder-linux.sh --member alice --uninstall # 只删自己那行，别人的 crontab 不动
+```
+
+两个安装器做的是同一件事，坑也各自踩过了：Windows 拒绝注册临时/沙箱目录里的 `node.exe`，Linux 同样拒绝 `/tmp`、`/run` 下的 node；Linux 还会先看系统时区——cron 按系统时区解释时刻，机器跑在 UTC 上 15:10 就成了北京时间 23:10，所以非 `+0800` 直接拒绝，要用 `--allow-foreign-tz` 显式放行。
+
+非交易日会安静退出（但有欠账仍会说出来），没到收盘不发。
 
 `--setup` 是可选的打法标签，五类固定：`趋势跟随` / `事件驱动` / `超跌反弹` / `板块轮动` / `逆势防守`；不写记「未标注」。它只用于月报分组，写非法值会被拒绝（防止自由文本把统计切碎）。
 
@@ -150,7 +160,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 面板清单导入（`ReviewSnapshot` JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；条目带 `- 来源:` 行，同日重复导入按来源ID/内容指纹判重幂等，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
-| 工作日盘后提醒（交易日/已记/到期/逾期由 CLI 判断，`scripts/reminder-windows.ps1` 只负责到点触发；不生成预期） | 已实现 | `src/apps/stock/remind.js`、`.dsh/skills/stock-reminder` |
+| 工作日盘后提醒（交易日/已记/到期/逾期由 CLI 判断，`scripts/reminder-windows.ps1` / `scripts/reminder-linux.sh` 只负责到点触发；不生成预期） | 已实现 | `src/apps/stock/remind.js`、`.dsh/skills/stock-reminder` |
 | Web 视图 | 未开始 | [路线图](docs/02-roadmap.md) 阶段 3 |
 
 ## 明确不做（红线）

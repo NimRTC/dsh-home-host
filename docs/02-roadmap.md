@@ -42,7 +42,8 @@
 - [x] 工作日盘后提醒（`homehost stock remind` + 计划任务，不自动生成预期）：
       交易日/今天记没记/哪几条到期与逾期都由 CLI 用同一份日历与台账判断，定时器只负责到点跑命令；
       没到收盘不发、非交易日安静退出（但有欠账仍会说），`--log` 只在真提醒时留一行审计；
-      Windows 用 `scripts/reminder-windows.ps1` 注册周一至周五 15:10 计划任务，Linux 换 crontab 同一命令
+      Windows 用 `scripts/reminder-windows.ps1` 注册周一至周五 15:10 计划任务，Linux 用
+      `scripts/reminder-linux.sh` 写 crontab（同一口径、幂等、拒绝临时目录里的 node、拒绝非 +0800 时区）
 
 **去留评审（第 6–8 周）**：
 

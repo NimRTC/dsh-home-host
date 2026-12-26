@@ -41,11 +41,16 @@ pwsh -File scripts\reminder-windows.ps1 -Member <成员名> -DryRun   # 先看�
 pwsh -File scripts\reminder-windows.ps1 -Member <成员名>           # 真注册
 ```
 
-迁移到 Linux 后用 crontab，同一条命令：
+迁移到 Linux 后用 `scripts/reminder-linux.sh`（与 Windows 版同一口径，幂等写 crontab）：
 
 ```
-10 15 * * 1-5  node /path/to/dsh-home-host/bin/homehost.js stock remind --member <成员名> --log
+./scripts/reminder-linux.sh --member <成员名> --dry-run   # 先看会写哪一行
+./scripts/reminder-linux.sh --member <成员名>             # 真写入（重复执行也只有一行）
+./scripts/reminder-linux.sh --member <成员名> --uninstall # 卸载
 ```
+
+它会在两件事上直接拒绝，别绕过：node 在 `/tmp`、`/run` 这类临时目录里；系统时区不是 `+0800`
+（cron 按系统时区解释 15:10，跑在 UTC 上会变成北京时间半夜提醒）。
 
 非交易日 CLI 会安静退出，所以按「周一至周五」触发是安全的，不需要在定时器里再写一遍交易日判断。
 
