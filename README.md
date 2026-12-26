@@ -222,7 +222,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 
 ## 数据口径
 
-- 验证只用收盘后公开行情：当前实现取腾讯 `fqkline` 日 K，个股前复权（qfq），指数不复权。
+- 验证只用收盘后公开行情：当前实现取腾讯 `fqkline` 日 K，个股前复权（qfq），指数不复权；主入口 `web.ifzq.gtimg.cn` 被 WAF 拦截（HTTP 501）时自动退到同源的 `proxy.finance.qq.com`，两条都是腾讯，`dataSources` 口径不变。
 - 交易日历不本地维护节假日表，直接用 `sh000001` 指数实际返回的 bar；接口挂了就标「无法判定逾期」，不做推定。
 - 取数失败一律标「未验证」并给原因，不脑补、不兜底造数。
 - 台账原文（预期）一旦落盘不允许改写，只能追加回填；Git diff 即审计链。

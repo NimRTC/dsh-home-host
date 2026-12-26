@@ -218,6 +218,41 @@ test('持仓快照：止损线按本仓买入均价算，持有满 10 个交易�
   assert.match(res.markdown, /已吐出全部浮盈/);
 });
 
+test('R4 只在建仓次日起算：当天刚建的仓不判「吐出浮盈」，跌破止损要标出来', async (t) => {
+  const home = setup(t, 'homehost-posfresh-');
+  // 建仓当天（12-25）盘中冲到 14.27、收盘 13.63 跌回均价以下 —— 建仓当日的最高价可能出现在
+  // 你买入之前，不能算成「曾经浮盈」，所以这天不触发 R4
+  addFills(home, '2026-12-25', [
+    { time: '09:35:28', symbol: '688783', name: '西安奕材', side: 'buy', price: 14.15, qty: 1000 },
+    { time: '13:54:07', symbol: '688783', name: '西安奕材', side: 'buy', price: 13.64, qty: 1000 },
+  ]);
+  // date, open, close, high, low, volume —— 12-25 盘中最高 14.27、收 13.63
+  const bars = [bar('2026-12-24', 13.9), ['2026-12-25', 14.19, 13.63, 14.27, 13.58, 10000]];
+  let res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh688783: bars }) },
+  });
+  stockApp.positionCmd({ home, member: 'alice', flags: { symbol: '688783', hold: '短线' } });
+  res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-25',
+    deps: { fetchImpl: fakeFetch({ sh688783: bars }) },
+  });
+  const p = res.positions[0];
+  assert.equal(p.fresh, true);
+  assert.equal(p.peakGain, null, '建仓当日的盘中高点不参与 R4');
+  assert.equal(p.gaveBack, false);
+  assert.match(res.markdown, /当日建仓/);
+
+  // 第二天继续跌穿止损线（13.895 × 96% = 13.34）
+  const bars2 = [...bars, ['2026-12-26', 13.5, 13.1, 14.2, 13.0, 10000]];
+  const res2 = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-26',
+    deps: { fetchImpl: fakeFetch({ sh688783: bars2 }) },
+  });
+  assert.equal(res2.positions[0].gaveBack, true, '次日盘中 14.2 高过均价、收 13.1，这才叫吐出浮盈');
+  assert.match(res2.markdown, /已跌破/);
+});
+
 test('持仓登记：没有计划条目也能给止损线；改主意覆盖而不是新增；撤销后回到空', async (t) => {
   const home = setup(t, 'homehost-holdreg-');
   // 只有成交、完全不写台账：这是真实情况（用户事后才补「这仓算什么性质」）

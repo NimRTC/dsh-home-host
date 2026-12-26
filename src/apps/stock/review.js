@@ -236,9 +236,13 @@ function render({ date, rows, summary, fillsWarning, positions }) {
     out.push('| 标的 | 净股数 | 买入均价 | 建仓日 | 持有交易日 | 持仓性质 | 止损线 | 最新收盘 | 当前盈亏 | 区间最高浮盈 | 距止损 | 时限 / 保本 |');
     out.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const p of positions) {
-      const dist = p.distance === null ? '—' : `${p.distance >= 0 ? '+' : ''}${(p.distance * 100).toFixed(1)}%`;
+      const dist = p.distance === null
+        ? '—'
+        : `${p.distance >= 0 ? '+' : ''}${(p.distance * 100).toFixed(1)}%${p.distance < 0 ? '｜**已跌破**' : ''}`;
       const now = p.nowGain === null ? '—' : `${p.nowGain >= 0 ? '+' : ''}${(p.nowGain * 100).toFixed(1)}%`;
-      const peak = p.peakGain === null ? '—' : `${p.peakGain >= 0 ? '+' : ''}${(p.peakGain * 100).toFixed(1)}%`;
+      const peak = p.peakGain === null
+        ? (p.fresh ? '当日建仓' : '—')
+        : `${p.peakGain >= 0 ? '+' : ''}${(p.peakGain * 100).toFixed(1)}%`;
       const limit = p.hold === '短线'
         ? (p.due
           ? `已满 ${R2_MAX_HOLD_DAYS} 日：有启动迹象→写观察续期，没有→放弃`
@@ -249,7 +253,7 @@ function render({ date, rows, summary, fillsWarning, positions }) {
     }
     out.push('');
     out.push('止损线按**本仓买入均价**算（不是当日均价），持有交易日从本仓第一笔买入算起。');
-    out.push('「区间最高浮盈」取建仓以来盘中最高价对本仓均价；「当前盈亏」取最新收盘对本仓均价。');
+    out.push('「区间最高浮盈」取**建仓次日起**盘中最高价对本仓均价（建仓当日的最高价可能出现在你买入之前，算进去是假浮盈）；「当前盈亏」取最新收盘对本仓均价。');
     const gaveBacks = positions.filter((p) => p.gaveBack);
     if (gaveBacks.length) {
       out.push('');
@@ -264,7 +268,7 @@ function render({ date, rows, summary, fillsWarning, positions }) {
   out.push(`- **样本**：可判笔数 < ${MIN_SAMPLE} 时只记数，不下结论。`);
   out.push('- **日内T**：同一标的当日买卖数量相等、净仓位不变时单独成类，按卖价 vs 买价判「降成本 / 抬成本」，不等 T+1；数量不等的买卖不算纯 T，按方向归类。');
   out.push('- **持仓性质**：计划里写了 `短线` 的，止损线 = 成交均价 × (1 - 4%)，每行都报这一次的位置（离止损多远 / 已触及），只报位置不替你决定卖不卖。');
-  out.push('- **R4 保本退出**：建仓以来盘中出现过浮盈（最高价 > 本仓均价），之后收盘却跌回均价以下，就记「已吐出全部浮盈」。这是你自己定的下限：盈利的票最差也在成本线出掉，不许从浮盈拿到亏损。只报事实，不替你下单。');
+  out.push('- **R4 保本退出**：建仓次日以来盘中出现过浮盈（最高价 > 本仓均价），之后收盘却跌回均价以下，就记「已吐出全部浮盈」。这是你自己定的下限：盈利的票最差也在成本线出掉，不许从浮盈拿到亏损。只报事实，不替你下单。');
   return `${out.join('\n')}\n`;
 }
 
@@ -298,10 +302,14 @@ async function buildPositions({ holdings, plans, holds = new Map(), series, poli
     // 之后却回落到成本价以下，就是「把赚的还回去再倒亏」。两个口子分开记：
     // - peakHigh 用盘中最高价：浮盈是盘中真实看到过的，不能因为收盘没站住就不算；
     // - nowClose 用收盘价：与复盘其余口径一致，不拿盘中最低价夸大亏损。
-    const peakHigh = bars.length ? Math.max(...bars.map((r) => r.high)) : null;
+    // 建仓当日的最高价可能出现在你买入之前，算进去就是假浮盈；只从建仓日的第二天起算。
+    // 一天都还没过完的仓（建仓日就是最新一天）不判 R4，列里写「当日建仓」。
+    const afterBars = bars.filter((r) => r.date > h.firstDate);
+    const peakHigh = afterBars.length ? Math.max(...afterBars.map((r) => r.high)) : null;
     const peakGain = peakHigh && h.avgCost ? peakHigh / h.avgCost - 1 : null;
     const nowGain = lastClose && h.avgCost ? lastClose / h.avgCost - 1 : null;
     const gaveBack = peakGain !== null && nowGain !== null && peakGain > 0 && nowGain < 0;
+    const fresh = bars.length > 0 && afterBars.length === 0;
     positions.push({
       code: h.code,
       target: h.name ? `${h.name}（${h.code}）` : h.code,
@@ -319,6 +327,7 @@ async function buildPositions({ holdings, plans, holds = new Map(), series, poli
       peakGain,
       nowGain,
       gaveBack,
+      fresh,
       error: s && s.error ? s.error : null,
     });
   }
