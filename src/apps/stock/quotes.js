@@ -11,7 +11,15 @@ const BASE = 'https://web.ifzq.gtimg.cn/appstock/app/fqkline/get';
 // 连续返回 501 页面，而这个域名给的是同样结构的 data.<symbol>.day，所以 provider 仍记
 // tencent，策略里的 dataSources 不需要改。主入口失败才退到这里，顺序固定。
 const BASE_FALLBACK = 'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get';
-const HOSTS = [BASE, BASE_FALLBACK];
+// 第三个入口（2026-12-27 晚实测）：同域名的非复权 K 线接口。WAF 拦的是 fqkline/get 这条
+// 路径，kline/kline 仍然 200，返回 data.<symbol>.day。代价是没有前复权——短线止损看的是
+// 最近几根收盘价，除非这几天正好除权，否则与复权价一致；source 会写明来自哪条路径。
+const BASE_KLINE = 'https://web.ifzq.gtimg.cn/appstock/app/kline/kline';
+const HOSTS = [
+  { base: BASE, source: 'web.ifzq', suffix: ',qfq' },
+  { base: BASE_FALLBACK, source: 'proxy.finance', suffix: ',qfq' },
+  { base: BASE_KLINE, source: 'web.ifzq-kline', suffix: '' },
+];
 const DEFAULT_COUNT = 60;
 
 function extractCode(target) {
@@ -44,7 +52,7 @@ async function fetchSeries(symbol, opts = {}) {
     : fetch);
   let lastError = null;
   for (const host of HOSTS) {
-    const url = `${host}?param=${symbol},day,,,${count},qfq`;
+    const url = `${host.base}?param=${symbol},day,,,${count}${host.suffix}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -54,7 +62,7 @@ async function fetchSeries(symbol, opts = {}) {
       const { adjusted, raw } = parseSeries(json, symbol);
       return {
         provider: 'tencent',
-        source: host === BASE ? 'web.ifzq' : 'proxy.finance',
+        source: host.source,
         symbol,
         adjust: adjusted,
         tradingDays: raw.map((r) => r[0]),

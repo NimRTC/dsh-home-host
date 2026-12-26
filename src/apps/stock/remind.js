@@ -23,6 +23,7 @@ const REASONS = {
   NOT_TRADING_DAY: 'not-trading-day',
   ALREADY_RECORDED: 'already-recorded',
   CALENDAR_UNKNOWN: 'calendar-unknown',
+  CALENDAR_NOT_PUBLISHED: 'calendar-not-yet-published',
   BEFORE_CLOSE: 'before-close',
 };
 
@@ -56,7 +57,10 @@ function appendLog({ home, member, date, line }) {
   return path.relative(home, file).split(path.sep).join('/');
 }
 
-function composeMessage({ isTradingDay, calendarError, recordedToday, pendingDue, overdue, early }) {
+function composeMessage({ isTradingDay, calendarError, calendarStale, recordedToday, pendingDue, overdue, early }) {
+  if (calendarStale) {
+    return '交易日历还没更新到这一天（今天的 K 线还没出），不判定是不是交易日，也不推定逾期；收盘后重跑一次即可。';
+  }
   if (calendarError) {
     return `取不到交易日历（${calendarError}），今天算不算交易日无法判定：不强推复盘，也不推定逾期。要用的话手动跑 stock report 看已回填情况。`;
   }
@@ -90,8 +94,19 @@ async function buildReminder({ home, member, tenant, date, now = new Date(), log
     ? { ...calendar, tradingDays: calendar.tradingDays.filter((d) => d <= day) }
     : null;
 
+  // 「有没有这根 bar」只能判定过去：日历的最新一根之后（含明天）一律是未定，
+  // 不能因为「还没出 K 线」就把明天说成非交易日。历史日期没有 bar 才是真的没开市。
   let isTradingDay = null;
-  if (calendar) isTradingDay = calendar.tradingDays.includes(day);
+  let calendarStale = false;
+  if (calendar) {
+    if (calendar.tradingDays.includes(day)) isTradingDay = true;
+    else if (calendar.latest && day > calendar.latest) {
+      // 日历没到这一天：周末可以确定不是交易日（不需要 K 线），工作日只能说未定。
+      const dow = new Date(`${day}T00:00:00`).getDay();
+      if (dow === 0 || dow === 6) isTradingDay = false;
+      else { isTradingDay = null; calendarStale = true; }
+    } else isTradingDay = false;
+  }
 
   const { text, lines } = ledger.readLedger(home, member, day);
   const recordedToday = ledger.countEntries(text);
@@ -126,6 +141,7 @@ async function buildReminder({ home, member, tenant, date, now = new Date(), log
 
   const reasons = [];
   if (calendarError) reasons.push(REASONS.CALENDAR_UNKNOWN);
+  if (calendarStale) reasons.push(REASONS.CALENDAR_NOT_PUBLISHED);
   if (isTradingDay === false) reasons.push(REASONS.NOT_TRADING_DAY);
   if (early) reasons.push(REASONS.BEFORE_CLOSE);
   if (isTradingDay === true && !early && recordedToday === 0) reasons.push(REASONS.TRADING_DAY_NOT_RECORDED);
@@ -146,6 +162,7 @@ async function buildReminder({ home, member, tenant, date, now = new Date(), log
   const message = [composeMessage({
     isTradingDay,
     calendarError,
+    calendarStale,
     recordedToday,
     pendingDue: due.length,
     overdue: overdueRows.length,

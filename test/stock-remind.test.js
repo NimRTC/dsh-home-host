@@ -265,3 +265,41 @@ test('逐笔行的止损提示也用登记表口径：只在 position 登记短�
   assert.match(row.note, /止损线 0\.756/);
   assert.doesNotMatch(row.note, /止损线 0\.76（/);
 });
+test('明天的日期不能被判成非交易日：日历没到那一天就说「未定」', async (t) => {
+  const home = setup(t);
+  // 日历只有 12-21..12-25 这几根；12-28 是下周一（工作日）→ 不能说没开市
+  const res = await reminder.buildReminder({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-28',
+    deps: { fetchImpl: calendarFetch(CAL_DAYS) },
+  });
+  assert.equal(res.isTradingDay, null);
+  assert.ok(res.reasons.includes('calendar-not-yet-published'));
+  assert.match(res.message, /还没更新到这一天/);
+  // 同一天的周末仍然可以直接判定（不需要 K 线）
+  const sat = await reminder.buildReminder({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: '2026-12-26',
+    deps: { fetchImpl: calendarFetch(CAL_DAYS) },
+  });
+  assert.equal(sat.isTradingDay, false);
+});
+
+test('行情三入口：主入口 501 时退到 kline/kline，并如实标 source、说明没有复权', async (t) => {
+  const quotes = require('../src/apps/stock/quotes');
+  const seen = [];
+  const bars = [['2026-12-25', '13.81', '13.63', '13.9', '13.5', '10000']];
+  const res = await quotes.fetchSeries('sh688783', {
+    count: 5,
+    fetchImpl: async (url) => {
+      seen.push(url);
+      if (url.includes('fqkline')) return { ok: false, status: 501, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => ({ code: 0, data: { sh688783: { day: bars } } }) };
+    },
+  });
+  assert.equal(seen.length, 3, '前两个入口都该试过');
+  assert.ok(seen[2].includes('kline/kline'));
+  assert.ok(!seen[2].includes('qfq'), '第三入口不带复权参数');
+  assert.equal(res.source, 'web.ifzq-kline');
+  assert.equal(res.adjust, 'none');
+  assert.equal(res.provider, 'tencent');
+  assert.equal(res.rows.at(-1).close, 13.63);
+});
