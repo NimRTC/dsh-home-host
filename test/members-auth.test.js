@@ -149,3 +149,31 @@ test('removing a member archives data and revokes access; --purge deletes it', a
   assert.equal(purged.data, 'purged');
   assert.equal(fs.existsSync(path.join(home, 'alice')), false);
 });
+
+test('改 PIN：旧会话全失效、新 PIN 生效、旧 PIN 不再可用', (t) => {
+  const home = tmpHome(t);
+  members.addMember(home, 'alice', '1111');
+  const session = members.login(home, 'alice', '1111');
+
+  const out = members.changePin(home, { name: 'alice', oldPin: '1111', newPin: '246810' });
+  assert.equal(out.changed, true);
+  assert.equal(out.sessionsRevoked, 1);
+  // 旧令牌立刻作废，本机登录态文件也被清掉 —— 改密不能只换哈希
+  assert.throws(() => members.resolveMember(home, { token: session.token }), /invalid or expired session token/);
+  assert.equal(members.loadSessionFile(home), null);
+  // 旧 PIN 失效、新 PIN 可用
+  assert.throws(() => members.login(home, 'alice', '1111'), /invalid pin/);
+  assert.equal(members.login(home, 'alice', '246810').member, 'alice');
+});
+
+test('改 PIN 的边界：新 PIN 太短、与旧 PIN 相同、旧 PIN 错', (t) => {
+  const home = tmpHome(t);
+  members.addMember(home, 'alice', '1111');
+
+  assert.throws(() => members.changePin(home, { name: 'alice', oldPin: '1111', newPin: '12' }), /at least 4/);
+  assert.throws(() => members.changePin(home, { name: 'alice', oldPin: '1111', newPin: '1111' }), /must differ/);
+  assert.throws(() => members.changePin(home, { name: 'alice', oldPin: '9999', newPin: '246810' }), /invalid pin/);
+  // 旧 PIN 错的失败也要计入锁定计数（改密口不能变成无限试 PIN 的通道）
+  const data = JSON.parse(fs.readFileSync(path.join(home, 'members.json'), 'utf8'));
+  assert.ok(data.members[0].failedPinAttempts >= 1);
+});

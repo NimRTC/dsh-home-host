@@ -32,6 +32,7 @@ function help() {
     '  homehost member list',
     '  homehost member login <name> --pin <pin>      # issue a 12h session for this machine',
     '  homehost member logout [--token <t>]          # default: drop the current machine session',
+    '  homehost member passwd <name> --old <pin> --new <pin>  # 改 PIN；旧会话全部失效',
     '  homehost member whoami [--token <t>] [--member <name>]',
     '  homehost member remove <name> [--purge]       # default: archive data to .removed/',
     '  homehost app list|init <app>',
@@ -104,8 +105,13 @@ async function run(argv, options = {}) {
       const s = members.login(home, name, flags.pin);
       return { code: 0, output: JSON.stringify(s) };
     }
-    if (sub === 'logout') {
-      return { code: 0, output: JSON.stringify(members.logout(home, flags.token)) };
+    if (sub === 'passwd') {
+      // 旧 PIN 就是凭据：不需要会话（正是"会话已过期/怀疑泄露"时要用它）。
+      const name = rest[0] || flags.member;
+      if (!name || !flags.old || !flags.new) throw new Error('usage: member passwd <name> --old <pin> --new <pin>');
+      return { code: 0, output: JSON.stringify(members.changePin(home, { name, oldPin: flags.old, newPin: flags.new })) };
+    }
+    if (sub === 'logout') {      return { code: 0, output: JSON.stringify(members.logout(home, flags.token)) };
     }
     if (sub === 'whoami') {
       const m = members.resolveMember(home, { token: flags.token, member: flags.member, pin: flags.pin });

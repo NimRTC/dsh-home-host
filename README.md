@@ -110,6 +110,14 @@ node bin/homehost.js app upgrade stock --confirm  # 落盘；只加不减，撤�
 
 **身份规则（重要）**：命令以「当前登录成员」身份执行。`--member <name>` 不是凭据——单独写会被拒绝，它要么用于核对当前会话，要么配合 `--pin` 现场认证（`stock record --member alice --pin 1234 …`）。跨成员必须重新 `member login`，这样薄壳或模型没办法拼个成员名就去读别人的账本。
 
+成员名（也就是 `<数据根>/<name>/` 这个目录名）**只允许小写字母、数字和短横线**——Windows 和 macOS 的文件系统不区分大小写，放行大写会让「同一成员两个目录」这种事发生。所以 `Runshine` 用的是 `runshine`。
+
+改 PIN 用 `member passwd`，旧 PIN 本身就是凭据（不用先登录），改完该成员**所有会话立刻失效**——令牌只代表「当时过了 PIN」，换密通常意味着怀疑泄露，旧令牌继续有效等于没改：
+
+```bash
+node bin/homehost.js member passwd runshine --old <旧PIN> --new <新PIN>
+```
+
 数据根目录默认 `./data`，可用 `--home <dir>` 或 `HOMEHOST_HOME` 指定；`HOMEHOST_OFFLINE=1` 让所有取数显式失败而不是偷偷联网。
 
 **真用起来请把数据根指到仓库外**（如 `D:\dsh-data`）：账本不该和代码同生共死——重新 clone、切分支、清理工作区都会顺手带走 `./data`。计划任务注册时传的 `-DataHome` 要和这里一致。
@@ -168,6 +176,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 成员 × 应用双层租户、PIN 哈希、会话令牌 | 已实现 | `src/members.js`、`src/tenant.js` |
 | 身份凭据：本机会话 12h / `--member` + `--pin` 现场认证；成员名单独不作凭据；PIN 连续错 5 次锁 5 分钟 | 已实现 | `src/members.js`、`test/members-auth.test.js` |
 | 移除成员即撤权：会话吊销 + 数据归档到 `.removed/`，`--purge` 才真删 | 已实现 | `src/members.js` |
+| 改 PIN：`member passwd`（旧 PIN 即凭据，不必先登录），改完该成员全部会话失效 | 已实现 | `src/members.js`、`test/members-auth.test.js` |
 | 租户升级：`app upgrade` 只把 manifest 新增的命令/上下文字段加白，干跑可预览；数据源与网络白名单不自动扩，差异以 `notGranted` 报出 | 已实现 | `src/tenant.js`、`test/stock-month.test.js`、`test/cli-flow.test.js` |
 | 能力白名单（数据源/网络/命令）与上下文包最小化 + 审计 | 已实现 | `src/policy.js`、`src/context.js` |
 | Markdown 台账（五要素校验、拒绝无条件表述、每日 5 条、id 不可重写） | 已实现 | `src/apps/stock/ledger.js` |

@@ -101,8 +101,42 @@ function addMember(home, name, pin) {
   return { name: member.name, status: member.status, createdAt: member.createdAt };
 }
 
-function listMembers(home) {
-  return loadMembers(home).members.map((m) => ({
+/**
+ * 改 PIN：旧 PIN 本身就是凭据，所以不需要先登录（忘了会话也能改）。
+ *
+ * 改完必须吊销该成员**全部**会话：令牌代表的只是「当时过了 PIN」这件事，
+ * 换 PIN 通常意味着怀疑泄露，旧令牌继续有效等于改密没生效。
+ * @param {{name: string, oldPin: string, newPin: string}} input
+ */
+function changePin(home, { name, oldPin, newPin } = {}) {
+  if (!newPin || String(newPin).length < 4) throw new Error('new pin must be at least 4 characters');
+  if (String(oldPin) === String(newPin)) throw new Error('new pin must differ from the old one');
+  // 走 authenticate 而不是自己比对：失败计数与 5 次锁定必须共用一份实现
+  const authed = authenticate(home, name, oldPin);
+
+  const data = loadMembers(home);
+  const rec = data.members.find((m) => m.name === authed.name);
+  Object.assign(rec, hashPin(newPin));
+  delete rec.failedPinAttempts;
+  delete rec.lockedUntil;
+  saveMembers(home, data);
+
+  const sessions = loadSessions(home);
+  const before = sessions.sessions.length;
+  sessions.sessions = sessions.sessions.filter((s) => s.member !== name);
+  saveSessions(home, sessions);
+  const local = loadSessionFile(home);
+  if (local && local.member === name) clearSessionFile(home);
+
+  return {
+    name,
+    changed: true,
+    sessionsRevoked: before - sessions.sessions.length,
+    hint: '旧会话已全部失效：用 member login <name> --pin <新 PIN> 重新登录',
+  };
+}
+
+function listMembers(home) {  return loadMembers(home).members.map((m) => ({
     name: m.name,
     status: m.status,
     createdAt: m.createdAt,
@@ -270,6 +304,7 @@ function resolveMember(home, { token, member, pin } = {}) {
 module.exports = {
   SESSION_TTL_MS, MAX_PIN_FAILURES, PIN_LOCK_MS, REMOVED_DIR,
   loadMembers, getMember, addMember, listMembers, removeMember, authenticate,
+  changePin,
   login, logout, resolveByToken, resolveMember, hashPin, verifyPin,
   loadSessionFile, sessionFile,
 };
