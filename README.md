@@ -63,6 +63,8 @@ node bin/homehost.js stock remind --log      # 定时任务用：真提醒时留
 
 导入为什么默认干跑：`dsh-stock-panel` 的清单里**没有把握分**，`scenario` 也是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行 `- 来源: dsh-stock-panel`，预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
 
+同一天把同一份清单再导一次不会重复记账：CLI 按「面板条目 `来源ID`」或「标的 6 位代码 + 预期原文」指纹判重，已在账本里的进 `skipped` 不落盘；全部重复时返回 `imported: []` 和「幂等重跑」提示。判重在**干跑就输出**，不用等 `--confirm` 才知道。重复条目会直接灌水命中率的分母，所以这件事必须在导入端挡住，而不是事后靠人工删。
+
 盘后提醒由 CLI 判断，不由定时器判断——定时器只负责到点跑一条命令：
 
 ```powershell
@@ -145,7 +147,7 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 | 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |
 | 自然周周报（概览/把握分校准/归因分布/逾期缺口/纪律自检） | 已实现 | `src/apps/stock/report.js` |
 | 自然月月报（按 setup 类型统计命中率与样本量、把握分校准、逾期缺口） | 已实现 | `src/apps/stock/report.js`、`.dsh/skills/stock-monthly-report` |
-| 面板清单导入（`ReviewSnapshot` JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；条目带 `- 来源:` 行，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
+| 面板清单导入（`ReviewSnapshot` JSON / CSV / 截图识别 → 干跑 → resolve 补齐 → `--confirm`；条目带 `- 来源:` 行，同日重复导入按来源ID/内容指纹判重幂等，超 5 条整批拒绝） | 已实现 | `src/apps/stock/importer.js`、`.dsh/skills/stock-import` |
 | DSH 薄壳（`homehost_stock` 工具注册、bundle 装进 profile 并激活） | 已实现 | `plugin.mjs`、`cordis.patch.yml` |
 | 真实模型会话里由模型调用工具、连续 5 个交易日 dogfood | 待本人使用验证 | 见路线图阶段 0 出口条件 |
 | 工作日盘后提醒（交易日/已记/到期/逾期由 CLI 判断，`scripts/reminder-windows.ps1` 只负责到点触发；不生成预期） | 已实现 | `src/apps/stock/remind.js`、`.dsh/skills/stock-reminder` |

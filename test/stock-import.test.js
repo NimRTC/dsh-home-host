@@ -184,3 +184,91 @@ test('unrecognized JSON is rejected with a readable hint', (t) => {
   fs.writeFileSync(file, JSON.stringify({ foo: 1 }), 'utf8');
   assert.throws(() => importer.buildImport({ home, member: 'alice', from: file }), /ReviewSnapshot/);
 });
+
+test('同一天再导一次不重复记账：按面板 id 判重，重跑是幂等的', async (t) => {
+  const home = tmpHome(t);
+  const date = '2026-12-24';
+  const file = path.join(home, 'snapshot.json');
+  fs.writeFileSync(file, JSON.stringify({
+    day: date,
+    expectations: [
+      { id: 'e1', symbol: 'SH603138', name: '海量数据', scenario: '若放量站上均价，则看封板', failIf: '跌破 12.40', confidence: 4, setup: '事件驱动' },
+      { id: 'e2', symbol: 'SZ000001', name: '平安银行', scenario: '若低开不破前低，则看修复', failIf: '跌破 9.80', confidence: 2, setup: '超跌反弹' },
+    ],
+  }), 'utf8');
+
+  const first = await stockApp.importList({ home, member: 'alice', flags: { from: file, confirm: true } });
+  assert.equal(first.status, 'imported');
+  assert.equal(first.imported.length, 2);
+  assert.equal(first.skipped.length, 0);
+  assert.equal(ledger.countEntries(ledger.readLedger(home, 'alice', date).text), 2);
+
+  // 面板 id 落进台账，判重才有依据
+  const text = ledger.readLedger(home, 'alice', date).text;
+  assert.match(text, /- 来源ID: e1/);
+
+  // 再导同一份文件：不报错、不新增、全部标记跳过
+  const second = await stockApp.importList({ home, member: 'alice', flags: { from: file, confirm: true } });
+  assert.equal(second.status, 'imported');
+  assert.equal(second.imported.length, 0, '第二次不该新增任何条目');
+  assert.equal(second.skipped.length, 2);
+  assert.deepEqual(second.skipped.map((s) => s.reason), ['id', 'id']);
+  assert.match(second.hint, /幂等/);
+  assert.equal(ledger.countEntries(ledger.readLedger(home, 'alice', date).text), 2, '台账仍是 2 条，命中率分母没被灌水');
+});
+
+test('干跑就把重复项标出来，不用等 --confirm 才知道', async (t) => {
+  const home = tmpHome(t);
+  const date = '2026-12-24';
+  stockApp.record({
+    home, member: 'alice', date,
+    draft: {
+      target: '招商银行（600036）',
+      expectation: '若放量站上 5 日线，则看继续修复',
+      invalidation: '收盘跌破 33.50',
+      confidence: 3,
+      verifyAt: `${date} 收盘`,
+    },
+  });
+
+  // CSV 没有稳定 id → 走「标的 + 预期原文」指纹，与手写条目撞上
+  const file = path.join(home, 'list.csv');
+  fs.writeFileSync(file, [
+    '标的,预期,失效条件,把握分,类型,验证时点',
+    '招商银行（600036）,若放量站上 5 日线，则看继续修复,收盘跌破 33.50,3,趋势跟随,2026-12-24 收盘',
+  ].join('\n'), 'utf8');
+
+  const dry = importer.buildImport({ home, member: 'alice', from: file, date });
+  assert.equal(dry.status, 'dry-run');
+  assert.equal(dry.readyCount, 1);
+  assert.equal(dry.freshCount, 0);
+  assert.equal(dry.skipped.length, 1);
+  assert.equal(dry.skipped[0].reason, 'fingerprint');
+  assert.equal(dry.rows[0].duplicate, 'fingerprint');
+  assert.match(dry.hint, /已有/);
+});
+
+test('部分重复时只补新增的，上限按新增条数算', async (t) => {
+  const home = tmpHome(t);
+  const date = '2026-12-24';
+  const mk = (id, name, code) => ({
+    id, symbol: code, name,
+    scenario: '若放量突破前高，则看加速', failIf: '跌破 10 日线', confidence: 3, setup: '趋势跟随',
+  });
+  const file = path.join(home, 'batch.json');
+  fs.writeFileSync(file, JSON.stringify([mk('a', '海量数据', 'SH603138'), mk('b', '平安银行', 'SZ000001')]), 'utf8');
+  const first = await stockApp.importList({ home, member: 'alice', flags: { from: file, date, confirm: true } });
+  assert.equal(first.imported.length, 2);
+
+  // 面板第二天又给了一份：a 是旧的，b 也重复，c 才是新的
+  fs.writeFileSync(file, JSON.stringify([
+    mk('a', '海量数据', 'SH603138'),
+    mk('b', '平安银行', 'SZ000001'),
+    mk('c', '中兴通讯', 'SZ000063'),
+  ]), 'utf8');
+  const second = await stockApp.importList({ home, member: 'alice', flags: { from: file, date, confirm: true } });
+  assert.equal(second.imported.length, 1);
+  assert.equal(second.imported[0].sourceId, 'c');
+  assert.deepEqual(second.skipped.map((s) => s.sourceId), ['a', 'b']);
+  assert.equal(ledger.countEntries(ledger.readLedger(home, 'alice', date).text), 3);
+});

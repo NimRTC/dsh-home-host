@@ -208,6 +208,41 @@ function evaluate(rows, { date }) {
   return { ready, blocked };
 }
 
+/** 面板式 id 才算稳定身份；CSV 的 `#序号` 只是本文件里的位置，换个文件就变。 */
+function isStableId(sourceId) {
+  const s = String(sourceId || '');
+  return s !== '' && !/^#\d+$/.test(s);
+}
+
+/** 内容指纹：标的一致 + 预期原文一致，就当成同一条预期，无论手写还是导入。 */
+function fingerprint(row) {
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  // 标的按 6 位代码归一：台账里可能写「招商银行（600036）」，CSV 映射后只剩「600036」，
+  // 同一个代码就是同一个标的，名称写法不同不该让判重失效。
+  const code = codeFromSymbol(row.target);
+  const target = code ? `code:${code}` : norm(row.target);
+  return `fp:${target}|${norm(row.expectation)}`;
+}
+
+function rowKeys(row, source) {
+  const keys = [];
+  if (isStableId(row.sourceId)) keys.push(`id:${source}|${String(row.sourceId).trim()}`);
+  keys.push(fingerprint(row));
+  return keys;
+}
+
+/** 台账里已存在的条目能提供哪些身份：来源ID（仅导入条目）与内容指纹（手写条目也有指纹）。 */
+function existingKeys(ledgerText, source) {
+  const keys = new Set();
+  if (!ledgerText) return keys;
+  for (const entry of ledger.parseEntries(ledgerText.split(/\r?\n/))) {
+    const fields = ledger.entryFields(entry);
+    if (isStableId(fields.sourceId)) keys.add(`id:${fields.source || source}|${String(fields.sourceId).trim()}`);
+    keys.add(fingerprint({ target: fields.target, expectation: fields.expectation }));
+  }
+  return keys;
+}
+
 function resolvePath(file) {
   if (!file) return null;
   const abs = path.resolve(String(file));
@@ -229,6 +264,30 @@ function buildImport({ home, member, date, from, resolve, confirm = false, sourc
   const rows = applyResolve(items.map(mapItem), resolvePath(resolve));
   const { ready, blocked } = evaluate(rows, { date: recordDate });
 
+  // 幂等：同一天再导一次（面板重点了导出、或干跑后忘了自己已经确认过）不该把同一条预期
+  // 记两遍——重复条目会直接灌水命中率的分母。判重看两样：面板条目 id，与「标的 + 预期原文」指纹。
+  // 干跑也判重：要不要落盘、会跳过哪些，必须同一次输出里说清，不能等 --confirm 才知道。
+  const before = ledger.readLedger(home, member, recordDate);
+  const seen = existingKeys(before.text, source);
+  const fresh = [];
+  const skipped = [];
+  const duplicateOf = new Map();
+  for (const row of ready) {
+    const hitKey = rowKeys(row, source).find((k) => seen.has(k));
+    if (hitKey) {
+      skipped.push({
+        sourceId: row.sourceId,
+        target: row.draft.target,
+        reason: hitKey.startsWith('id:') ? 'id' : 'fingerprint',
+      });
+      duplicateOf.set(row.sourceId, hitKey.startsWith('id:') ? 'id' : 'fingerprint');
+    } else {
+      // 同一批文件里自己重复的两条，也只留第一条
+      rowKeys(row, source).forEach((k) => seen.add(k));
+      fresh.push(row);
+    }
+  }
+
   const base = {
     app: 'stock',
     command: 'import',
@@ -238,7 +297,9 @@ function buildImport({ home, member, date, from, resolve, confirm = false, sourc
     recordDate,
     total: rows.length,
     readyCount: ready.length,
+    freshCount: fresh.length,
     blocked,
+    skipped,
     rows: rows.map((r) => ({
       sourceId: r.sourceId,
       target: r.target,
@@ -248,34 +309,54 @@ function buildImport({ home, member, date, from, resolve, confirm = false, sourc
       expectation: r.expectation,
       invalidation: r.invalidation,
       resolved: Boolean(r.resolved),
+      duplicate: duplicateOf.get(r.sourceId) || null,
     })),
   };
+
+  const skipNote = skipped.length
+    ? `其中 ${skipped.length} 条本日台账里已有（按面板 id 或「标的+预期」判重），不会重复记`
+    : '';
 
   if (!confirm) {
     return {
       ...base,
       status: 'dry-run',
-      hint: '以上为待导入项（未落盘）。确认无误后加 --confirm；缺把握分/条件句的条目会进 blocked，需先补齐 resolve 文件',
+      hint: `以上为待导入项（未落盘）。${skipNote ? `${skipNote}。` : ''}确认无误后加 --confirm；缺把握分/条件句的条目会进 blocked，需先补齐 resolve 文件`,
     };
   }
 
   if (ready.length === 0) throw new Error(`没有可导入条目：${blocked.length} 条待补齐（把握分 1–5、预期必须是「若…则…」条件句）`);
 
-  const { text } = ledger.readLedger(home, member, recordDate);
-  const existing = ledger.countEntries(text);
-  if (existing + ready.length > ledger.ENTRY_LIMIT) {
+  const existing = ledger.countEntries(before.text);
+  if (existing + fresh.length > ledger.ENTRY_LIMIT) {
     throw new Error(
-      `导入会超当日上限：${recordDate} 已有 ${existing} 条，本次 ${ready.length} 条（上限 ${ledger.ENTRY_LIMIT}），已整批拒绝`,
+      `导入会超当日上限：${recordDate} 已有 ${existing} 条，本次新增 ${fresh.length} 条（上限 ${ledger.ENTRY_LIMIT}），已整批拒绝`,
     );
   }
 
+  // 全部都已导入过：这是正常的重跑，不是错误，返回幂等结果而不是抛异常
+  if (fresh.length === 0) {
+    return {
+      ...base,
+      status: 'imported',
+      imported: [],
+      ledgerFile: path.relative(home, ledger.ledgerPath(home, member, recordDate)).split(path.sep).join('/'),
+      hint: `全部 ${skipped.length} 条本日台账里已有，本次没有新增（幂等重跑）`,
+    };
+  }
+
   const imported = [];
-  for (const row of ready) {
+  for (const row of fresh) {
     const res = ledger.appendEntry({
       home,
       member,
       date: recordDate,
-      entry: { ...row.draft, source },
+      entry: {
+        ...row.draft,
+        source,
+        // 只有面板式 id 才写进台账；CSV 的 #序号 会误导下一次判重
+        sourceId: isStableId(row.sourceId) ? String(row.sourceId).trim() : null,
+      },
     });
     imported.push({ id: res.id, sourceId: row.sourceId, target: row.draft.target });
   }
@@ -286,6 +367,7 @@ function buildImport({ home, member, date, from, resolve, confirm = false, sourc
     recordDate,
     imported,
     ledgerFile: path.relative(home, ledger.ledgerPath(home, member, recordDate)).split(path.sep).join('/'),
+    hint: [skipNote, skipped.length ? '新增部分已落盘' : ''].filter(Boolean).join('；'),
   };
 }
 
@@ -300,4 +382,6 @@ module.exports = {
   buildImport,
   codeFromSymbol,
   addDays,
+  isStableId,
+  fingerprint,
 };

@@ -75,8 +75,10 @@ function renderEntry(entry) {
     `- 标的: ${entry.target}`,
     `- 类型: ${entry.setup || UNTAGGED_SETUP}`,
   ];
-  // 只有外部导入的条目才写来源行：这条预期不是本人手写，读账本的人有权知道
+  // 只有外部导入的条目才写来源行：这条预期不是本人手写，读账本的人有权知道。
+  // 来源ID 是面板侧的条目 id，用来让「同一天再导一次」可判重（幂等），不是给人看的。
   if (entry.source) lines.push(`- 来源: ${entry.source}`);
+  if (entry.sourceId) lines.push(`- 来源ID: ${entry.sourceId}`);
   lines.push(
     `- 预期: ${entry.expectation}`,
     `- 失效条件: ${entry.invalidation}`,
@@ -102,6 +104,7 @@ function entryFields(entry) {
     target: get('- 标的:'),
     setup: get('- 类型:') || UNTAGGED_SETUP,
     source: get('- 来源:'),
+    sourceId: get('- 来源ID:'),
     expectation: get('- 预期:'),
     invalidation: get('- 失效条件:'),
     confidence: Number.isInteger(confidence) ? confidence : null,
