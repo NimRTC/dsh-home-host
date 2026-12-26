@@ -27,6 +27,12 @@ function copyExamples(t) {
   return home;
 }
 
+test('the demo tenant is exactly what app init would write today', () => {
+  // 示例租户落后于 manifest 时，照抄示例的成员会在第一条新命令上撞 capability denied。
+  const shipped = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'demo', 'stock', 'tenant.json'), 'utf8'));
+  assert.deepEqual(shipped, stockApp.manifest);
+});
+
 test('shipped examples are readable ledgers, not decoration', (t) => {
   const home = copyExamples(t);
   const member = 'demo';

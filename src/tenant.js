@@ -68,11 +68,18 @@ function initTenant(home, member, app, manifest) {
 function planTenantUpgrade(current, desired, app) {
   const target = validateTenant(desired, app);
   const added = { dataSources: [], network: [], commands: [], contextTasks: [] };
+  const notGranted = { dataSources: [], network: [] };
   for (const key of ['dataSources', 'network', 'commands']) {
     for (const v of target.capabilities[key]) {
       if (!current.capabilities[key].includes(v)) added[key].push(v);
     }
   }
+  // 数据源与网络是安全边界，`app upgrade` 不替人扩：把差异报出来，要扩必须手工改
+  // tenant.json 并留 diff。只有命令与上下文字段才算「新功能开口」。
+  notGranted.dataSources = added.dataSources;
+  notGranted.network = added.network;
+  added.dataSources = [];
+  added.network = [];
   const contextProviders = { ...current.contextProviders };
   for (const [task, fields] of Object.entries(target.contextProviders)) {
     const have = contextProviders[task];
@@ -91,15 +98,12 @@ function planTenantUpgrade(current, desired, app) {
     ...current,
     capabilities: {
       ...current.capabilities,
-      dataSources: [...new Set([...current.capabilities.dataSources, ...target.capabilities.dataSources])],
-      network: [...new Set([...current.capabilities.network, ...target.capabilities.network])],
       commands: [...new Set([...current.capabilities.commands, ...target.capabilities.commands])],
     },
     contextProviders,
   };
-  const changed = added.dataSources.length + added.network.length
-    + added.commands.length + added.contextTasks.length > 0;
-  return { changed, added, next };
+  const changed = added.commands.length + added.contextTasks.length > 0;
+  return { changed, added, notGranted, next };
 }
 
 function upgradeTenant(home, member, app, manifest, options = {}) {
@@ -111,18 +115,38 @@ function upgradeTenant(home, member, app, manifest, options = {}) {
   }
   const current = validateTenant(readJson(file, null), app);
   const plan = planTenantUpgrade(current, manifest, app);
-  if (!plan.changed) return { changed: false, applied: false, added: plan.added, manifest: current };
+  const widenHint = (plan.notGranted.dataSources.length + plan.notGranted.network.length) > 0
+    ? '；notGranted 里的数据源/网络不属于本命令扩权范围，确需放开请手工改 tenant.json 并留 diff'
+    : '';
+  if (!plan.changed) {
+    return {
+      changed: false,
+      applied: false,
+      added: plan.added,
+      notGranted: plan.notGranted,
+      manifest: current,
+      hint: `没有需要新增的命令或上下文字段${widenHint}`,
+    };
+  }
   if (options.confirm !== true) {
     return {
       changed: true,
       applied: false,
       added: plan.added,
+      notGranted: plan.notGranted,
       manifest: current,
-      hint: '以上为待新增项；确认后加 --confirm 落盘（只加不减，撤权需手工改 tenant.json）',
+      hint: `以上为待新增项；确认后加 --confirm 落盘（只加不减，撤权需手工改 tenant.json）${widenHint}`,
     };
   }
   writeJsonAtomic(file, plan.next);
-  return { changed: true, applied: true, added: plan.added, manifest: plan.next };
+  return {
+    changed: true,
+    applied: true,
+    added: plan.added,
+    notGranted: plan.notGranted,
+    manifest: plan.next,
+    hint: widenHint ? widenHint.replace(/^；/, '') : undefined,
+  };
 }
 
 function listApps(home, member) {

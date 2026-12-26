@@ -104,6 +104,12 @@ CLI 按应用声明的字段清单构建上下文包，规则：
 数据源凭据按成员 × 应用存放于本机配置/环境变量，绝不进入上下文包，
 也不写入 `tenant.json`（清单只声明标识，不声明密钥）。
 
+**升级只放命令，不放数据边界**：`app upgrade` 把 manifest 新增的 `commands` 与
+`contextProviders` 字段写进老租户，但 `dataSources` / `network` 这两行**不动**——
+它们是安全边界，从「只用腾讯」变成「也能用 eastmoney / akshare」属于扩权，
+必须由人手工改 `tenant.json` 并在 git diff 里看得见。差异通过返回值的
+`notGranted` 报出来，不静默丢弃也不静默加白。收窄任何能力同样只能手工改（撤权）。
+
 ## 跨平台硬规则（Windows / Linux 共用一套）
 
 - 路径一律 `path.join` 拼接，禁止硬编码 `/` 或 `\`；路径断言用 `path.join` 拼期望值。

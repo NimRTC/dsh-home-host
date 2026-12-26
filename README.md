@@ -78,8 +78,10 @@ pwsh -File scripts\reminder-windows.ps1 -Member alice           # 周一至周�
 
 ```bash
 node bin/homehost.js app upgrade stock            # 干跑，只打印待新增项
-node bin/homehost.js app upgrade stock --confirm   # 落盘；只加不减，撤权需手工改 tenant.json
+node bin/homehost.js app upgrade stock --confirm  # 落盘；只加不减，撤权需手工改 tenant.json
 ```
+
+升级只放「命令 + 上下文字段」：数据源与网络白名单是安全边界，`app upgrade` **不会**替你从 `tencent` 扩到 `eastmoney` / `akshare`——差异会以 `notGranted` 报出来，确需放开请手工改 `tenant.json` 并留 diff。
 
 **身份规则（重要）**：命令以「当前登录成员」身份执行。`--member <name>` 不是凭据——单独写会被拒绝，它要么用于核对当前会话，要么配合 `--pin` 现场认证（`stock record --member alice --pin 1234 …`）。跨成员必须重新 `member login`，这样薄壳或模型没办法拼个成员名就去读别人的账本。
 
@@ -128,14 +130,14 @@ dsh plugin --profile headless add -w 'file:<abs>/dist/dsh-home-host-0.0.0.tgz'
 
 ## 当前状态
 
-平台内核、账本 MVP、月报、面板导入与盘后提醒已实装并有测试覆盖（`npm test`，62 项；CI 跑 Ubuntu + Windows 双平台）：
+平台内核、账本 MVP、月报、面板导入与盘后提醒已实装并有测试覆盖（`npm test`，67 项；CI 跑 Ubuntu + Windows 双平台）：
 
 | 能力 | 状态 | 落点 |
 |---|---|---|
 | 成员 × 应用双层租户、PIN 哈希、会话令牌 | 已实现 | `src/members.js`、`src/tenant.js` |
 | 身份凭据：本机会话 12h / `--member` + `--pin` 现场认证；成员名单独不作凭据；PIN 连续错 5 次锁 5 分钟 | 已实现 | `src/members.js`、`test/members-auth.test.js` |
 | 移除成员即撤权：会话吊销 + 数据归档到 `.removed/`，`--purge` 才真删 | 已实现 | `src/members.js` |
-| 租户升级：`app upgrade` 只把 manifest 新增能力加白，干跑可预览，只加不减 | 已实现 | `src/tenant.js`、`test/stock-month.test.js` |
+| 租户升级：`app upgrade` 只把 manifest 新增的命令/上下文字段加白，干跑可预览；数据源与网络白名单不自动扩，差异以 `notGranted` 报出 | 已实现 | `src/tenant.js`、`test/stock-month.test.js`、`test/cli-flow.test.js` |
 | 能力白名单（数据源/网络/命令）与上下文包最小化 + 审计 | 已实现 | `src/policy.js`、`src/context.js` |
 | Markdown 台账（五要素校验、拒绝无条件表述、每日 5 条、id 不可重写） | 已实现 | `src/apps/stock/ledger.js` |
 | 次日回填（腾讯日 K 生成草稿，人工单选五类归因，只改三行） | 已实现 | `src/apps/stock/index.js`、`quotes.js` |

@@ -4,11 +4,12 @@
   "capabilities": {
     "dataSources": ["tencent", "eastmoney", "akshare"],
     "network": ["public-quotes"],
-    "commands": ["record", "verify", "report"]
+    "commands": ["record", "verify", "report", "month", "import", "remind"]
   },
   "contextProviders": {
     "record": ["draft"],
     "verify": ["statement", "invalidation", "check"],
-    "report": ["stats"]
+    "report": ["stats"],
+    "month": ["stats"]
   }
 }
