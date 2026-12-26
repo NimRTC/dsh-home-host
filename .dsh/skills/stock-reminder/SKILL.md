@@ -37,7 +37,7 @@ description: 工作日盘后提醒：今天要不要复盘、该记还是该回�
 提醒本身不负责定时。Windows 上用 `scripts/reminder-windows.ps1` 注册工作日 15:10 的计划任务：
 
 ```
-pwsh -File scripts\reminder-windows.ps1 -Member <成员名> -DryRun   # 先看会注册什么
+pwsh -File scripts\reminder-windows.ps1 -Member <成员名> -DryRun   # 先看会注册什么（node 路径也在里面）
 pwsh -File scripts\reminder-windows.ps1 -Member <成员名>           # 真注册
 ```
 

@@ -66,7 +66,7 @@ node bin/homehost.js stock remind --log      # 定时任务用：真提醒时留
 盘后提醒由 CLI 判断，不由定时器判断——定时器只负责到点跑一条命令：
 
 ```powershell
-pwsh -File scripts\reminder-windows.ps1 -Member alice -DryRun   # 先看会注册什么
+pwsh -File scripts\reminder-windows.ps1 -Member alice -DryRun   # 先看会注册什么（含要写进任务的 node 路径）
 pwsh -File scripts\reminder-windows.ps1 -Member alice           # 周一至周五 15:10
 ```
 
