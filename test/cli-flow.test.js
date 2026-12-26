@@ -26,6 +26,16 @@ async function ready(home) {
   return base;
 }
 
+// 交易日历走注入的假 fetch：CI 是离线的（HOMEHOST_OFFLINE=1），
+// 若让 CLI 真去取 sh000001，remind 的结论就成了「环境有没有网」的函数。
+const CAL_DAYS = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'];
+const deps = {
+  fetchImpl: async () => ({
+    ok: true,
+    json: async () => ({ code: 0, data: { sh000001: { day: CAL_DAYS.map((d) => [d, '1', '1', '1', '1', '1']) } } }),
+  }),
+};
+
 function writeJson(file, value) {
   fs.writeFileSync(file, JSON.stringify(value), 'utf8');
 }
@@ -62,7 +72,7 @@ test('CLI: import dry-run → resolve → confirm, with the 来源 line on disk'
 test('CLI: remind says "nothing" on a weekend and writes no log', async (t) => {
   const home = tmpHome(t);
   const base = await ready(home);
-  const res = JSON.parse((await run(['stock', 'remind', '--date', '2026-12-26', '--log', ...base])).output);
+  const res = JSON.parse((await run(['stock', 'remind', '--date', '2026-12-26', '--log', ...base], { deps })).output);
   assert.equal(res.isTradingDay, false);
   assert.equal(res.nextAction, 'nothing');
   assert.equal(res.logFile, undefined);
@@ -104,7 +114,7 @@ test('CLI: an old tenant is refused, then app upgrade --confirm opens exactly th
   assert.deepEqual(stored.capabilities.dataSources, ['tencent']);
 
   await run(['app', 'upgrade', 'stock', '--confirm', ...base]);
-  const res = JSON.parse((await run(['stock', 'remind', '--date', '2026-12-26', ...base])).output);
+  const res = JSON.parse((await run(['stock', 'remind', '--date', '2026-12-26', ...base], { deps })).output);
   assert.equal(res.command, 'remind');
   assert.equal(res.status, 'ok');
 });

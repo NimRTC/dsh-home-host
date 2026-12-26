@@ -57,7 +57,7 @@ function help() {
   ].join('\n');
 }
 
-async function run(argv) {
+async function run(argv, options = {}) {
   const { _: pos, flags } = parseArgs(argv);
   const home = tenant.resolveHome({ home: flags.home });
   const [group, sub, ...rest] = pos;
@@ -137,7 +137,7 @@ async function run(argv) {
     const t = tenant.loadTenant(home, m, 'stock');
     if (!sub) throw new Error(`usage: homehost stock record|verify|report|month|import|remind\n${help()}`);
     policy.assertCommand(t, sub);
-    const result = await stockApp.run({ command: sub, member: m, home, tenant: t, flags, rest });
+    const result = await stockApp.run({ command: sub, member: m, home, tenant: t, flags, rest, deps: options.deps || {} });
     return { code: 0, output: JSON.stringify(result) };
   }
 
