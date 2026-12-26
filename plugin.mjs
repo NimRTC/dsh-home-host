@@ -203,7 +203,9 @@ export async function apply(ctx) {
             'verifyAt (YYYY-MM-DD, not earlier than the record date). Optional `action` is what the user plans to ' +
             'do (买入 / 加仓 / 减仓 / 清仓 / 不动 / 观察) — without it nobody can judge "did they follow the plan"; ' +
             'optional `why` is one sentence on why this name rather than another in the same sector (max 120 ' +
-            'chars); optional `setup` labels the playbook and must be one of 趋势跟随 / 事件驱动 / 超跌反弹 / ' +
+            'chars); optional `hold` says how this position will be handled — 短线 (stop at about -4%%) / 长线 ' +
+            '(add on weakness while the thesis holds) / 底仓做T (intraday round trip on an existing position); ' +
+            'optional `setup` labels the playbook and must be one of 趋势跟随 / 事件驱动 / 超跌反弹 / ' +
             '板块轮动 / 逆势防守. Omit rather than inventing any of them, and never invent the five elements.',
         },
         date: {

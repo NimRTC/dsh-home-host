@@ -27,6 +27,14 @@ const HOLD_ACTIONS = ['不动', '观察'];
 const BUY_ACTIONS = ['买入', '加仓'];
 const SELL_ACTIONS = ['减仓', '清仓'];
 
+/**
+ * 持仓性质：这笔仓打算怎么处理，决定「跌了怎么办」。
+ * 同一只票可以同时有底仓（长线）和日内 T，性质是「这笔」的属性，不是整只票的属性。
+ * 老条目没有这行 → null，不猜。
+ */
+const HOLD_KINDS = ['短线', '长线', '底仓做T'];
+const SHORT_STOP_PCT = 0.04;
+
 module.exports = {
   RESULTS,
   ATTRIBUTIONS,
@@ -36,4 +44,6 @@ module.exports = {
   HOLD_ACTIONS,
   BUY_ACTIONS,
   SELL_ACTIONS,
+  HOLD_KINDS,
+  SHORT_STOP_PCT,
 };

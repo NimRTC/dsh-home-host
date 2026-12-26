@@ -1,0 +1,180 @@
+'use strict';
+
+// P2：日内 T 单独成类 + 持仓性质决定「跌了怎么办」+ 周报并入「计划 vs 临时单」。
+// 口径来源是用户 2026-12-27 的口述：短打票 4% 以内止损、长期看好的补仓、有底仓时日内做 T 降成本。
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const members = require('../src/members');
+const tenant = require('../src/tenant');
+const stockApp = require('../src/apps/stock');
+const fills = require('../src/apps/stock/fills');
+const review = require('../src/apps/stock/review');
+const report = require('../src/apps/stock/report');
+
+const DATE = '2026-12-25';
+
+function setup(t, prefix) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  members.addMember(home, 'alice', '1111');
+  tenant.initTenant(home, 'alice', 'stock', stockApp.manifest);
+  return home;
+}
+
+function fakeFetch(map) {
+  return async (url) => {
+    const m = String(url).match(/param=([a-z]{2}\d{6})/);
+    const symbol = m ? m[1] : null;
+    const bars = map[symbol] || [];
+    return { ok: true, json: async () => ({ data: { [symbol]: { qfqday: bars } } }) };
+  };
+}
+
+function bar(date, close) {
+  return [date, close, close, close, close, 10000];
+}
+
+function addFills(home, date, rows) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'homehost-exc-'));
+  const file = path.join(dir, 'f.json');
+  fs.writeFileSync(file, JSON.stringify({ date, rows }), 'utf8');
+  const res = fills.buildFills({ home, member: 'alice', date, from: file, confirm: true });
+  assert.equal(res.status, 'recorded');
+  return res;
+}
+
+test('review: 同日买卖数量相等记成日内T，按卖价 vs 买价判降没降成本，不等 T+1', async (t) => {
+  const home = setup(t, 'homehost-t-');
+  addFills(home, DATE, [
+    { time: '09:41:00', symbol: '600036', name: '招商银行', side: 'buy', price: 40.0, qty: 1000 },
+    { time: '14:20:00', symbol: '600036', name: '招商银行', side: 'sell', price: 40.4, qty: 1000 },
+  ]);
+
+  const res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: DATE,
+    // 故意给一根很差的 T+1 收盘：日内 T 不该被 T+1 影响
+    deps: { fetchImpl: fakeFetch({ sh600036: [bar('2026-12-26', 38.0)] }) },
+  });
+
+  assert.equal(res.counts['intraday-t'], 1);
+  assert.equal(res.counts.adhoc, 0, '净仓位没变就不是临时单');
+  const row = res.rows.find((r) => r.code === '600036');
+  assert.equal(row.category, 'intraday-t');
+  assert.equal(row.t1, 'win');
+  assert.match(row.t1Text, /价差 \+0\.4/);
+  assert.equal(res.rates.t.value, 1);
+  assert.match(res.markdown, /\| 日内T（买卖数量相等、净仓位不变） \| 1 \|/);
+});
+
+test('review: 买 1000 卖 800 不是纯 T，仍按方向归类；做T抬成本记 lose', async (t) => {
+  const home = setup(t, 'homehost-t2-');
+  addFills(home, DATE, [
+    { time: '09:41:00', symbol: '600036', name: '招商银行', side: 'buy', price: 40.0, qty: 1000 },
+    { time: '14:20:00', symbol: '600036', name: '招商银行', side: 'sell', price: 39.8, qty: 800 },
+  ]);
+
+  const res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: DATE,
+    deps: { fetchImpl: fakeFetch({ sh600036: [bar('2026-12-26', 40.5)] }) },
+  });
+
+  assert.equal(res.counts['intraday-t'], 0, '数量不等不算绑定日内 T');
+  assert.equal(res.counts.adhoc, 1, '没有计划就还是临时单');
+
+  // 数量相等但卖价低于买价 → 抬成本
+  const home2 = setup(t, 'homehost-t3-');
+  addFills(home2, DATE, [
+    { time: '09:41:00', symbol: '600036', name: '招商银行', side: 'buy', price: 40.0, qty: 1000 },
+    { time: '14:20:00', symbol: '600036', name: '招商银行', side: 'sell', price: 39.8, qty: 1000 },
+  ]);
+  const res2 = await review.buildReview({
+    home: home2, member: 'alice', tenant: tenant.loadTenant(home2, 'alice', 'stock'), date: DATE,
+    deps: { fetchImpl: fakeFetch({ sh600036: [bar('2026-12-26', 41.0)] }) },
+  });
+  assert.equal(res2.counts['intraday-t'], 1);
+  assert.equal(res2.rows[0].t1, 'lose');
+  assert.equal(res2.rates.t.lose, 1);
+});
+
+test('record: 持仓性质三值可选，非法值被拒；短打票跌到 -4% 复盘只提示不替你卖', async (t) => {
+  const home = setup(t, 'homehost-hold-');
+  const entry = stockApp.record({
+    home, member: 'alice', date: DATE,
+    draft: {
+      target: '西安奕材（688783）',
+      setup: '超跌反弹',
+      action: '加仓',
+      why: '跟踪过，跌破 15 安全边际够',
+      hold: '短线',
+      expectation: '若两日内站回 15 上方则视为买点成立',
+      invalidation: '亏损超过 4% 离场',
+      confidence: 3,
+      verifyAt: '2026-12-30 收盘',
+    },
+  });
+  assert.equal(entry.hold, '短线');
+  const text = fs.readFileSync(path.join(home, 'alice', 'stock', 'ledger', `${DATE}.md`), 'utf8');
+  assert.match(text, /- 持仓性质: 短线/);
+
+  assert.throws(
+    () => stockApp.record({ home, member: 'alice', date: DATE, draft: { target: '招商银行（600036）', expectation: '若三日内创新高则视为启动成立', invalidation: '跌破 39 离场', confidence: 3, verifyAt: '2026-12-30 收盘', hold: '中线' } }),
+    /持仓性质必须是/,
+  );
+
+  addFills(home, DATE, [
+    { time: '09:35:28', symbol: '688783', name: '西安奕材', side: 'buy', price: 14.15, qty: 1000 },
+  ]);
+  const res = await review.buildReview({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: DATE,
+    deps: { fetchImpl: fakeFetch({ sh688783: [bar('2026-12-26', 13.4)] }) },
+  });
+  const row = res.rows.find((r) => r.code === '688783');
+  assert.equal(row.category, 'planned-executed');
+  assert.equal(row.hold, '短线');
+  assert.match(row.note, /已触及你定的 -4% 止损线/);
+  assert.match(row.note, /持仓性质: 短线/);
+});
+
+test('周报：并入「计划内执行 / 临时单 / 日内T」与胜率，没有成交时说清楚而不是编数', async (t) => {
+  const home = setup(t, 'homehost-exec-');
+  stockApp.record({
+    home, member: 'alice', date: DATE,
+    draft: {
+      target: '招商银行（600036）', setup: '板块轮动', action: '加仓', why: '板块刚启动，这只涨得少',
+      expectation: '若三日内创新高则视为板块启动成立', invalidation: '跌破 39', confidence: 3, verifyAt: '2026-12-30 收盘',
+    },
+  });
+  addFills(home, DATE, [
+    { time: '09:41:00', symbol: '600036', name: '招商银行', side: 'buy', price: 40.0, qty: 1000 },
+    { time: '14:20:00', symbol: '600036', name: '招商银行', side: 'sell', price: 40.4, qty: 1000 },
+  ]);
+
+  const out = await report.buildWeekReport({
+    home, member: 'alice', tenant: tenant.loadTenant(home, 'alice', 'stock'), date: DATE,
+    deps: { fetchImpl: fakeFetch({ sh000001: [bar('2026-12-24', 3400), bar('2026-12-25', 3410)], sh600036: [bar('2026-12-26', 40.5)] }) },
+  });
+
+  assert.equal(out.execution.days.length, 1);
+  assert.equal(out.execution.totals['intraday-t'], 1);
+  assert.match(out.markdown, /## 5\. 执行质量（计划 vs 实际成交）/);
+  assert.match(out.markdown, /做T 1 对：降成本 1、抬成本 0/);
+  assert.match(out.markdown, /## 6\. 纪律自检/);
+
+  // 同一周，账本在、成交没登记 → 说清楚，不虚报 0 胜率
+  const bare = setup(t, 'homehost-exec2-');
+  stockApp.record({
+    home: bare, member: 'alice', date: DATE,
+    draft: { target: '招商银行（600036）', setup: '板块轮动', expectation: '若三日内创新高则视为启动成立', invalidation: '跌破 39 离场', confidence: 3, verifyAt: '2026-12-30 收盘' },
+  });
+  const out2 = await report.buildWeekReport({
+    home: bare, member: 'alice', tenant: tenant.loadTenant(bare, 'alice', 'stock'), date: DATE,
+    deps: { fetchImpl: fakeFetch({ sh000001: [bar('2026-12-24', 3400), bar('2026-12-25', 3410)] }) },
+  });
+  assert.equal(out2.execution.days.length, 0);
+  assert.match(out2.markdown, /本周没有登记任何成交，无法评估/);
+});

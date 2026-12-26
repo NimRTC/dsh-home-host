@@ -9,7 +9,7 @@ const importer = require('./importer');
 const fills = require('./fills');
 const review = require('./review');
 const reminder = require('./remind');
-const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP, ACTIONS } = require('./taxonomy');
+const { RESULTS, ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP, ACTIONS, HOLD_KINDS } = require('./taxonomy');
 
 const APP = 'stock';
 
@@ -102,7 +102,16 @@ function normalizeDraft(input = {}, { date }) {
   // 同一件事造两套标签（类型 + 理由tag）迟早打架；可统计的轴仍然是「类型」。
   const whyRaw = input.why === undefined || input.why === null ? '' : String(input.why).trim();
   if (whyRaw.length > 120) throw new Error(`选票理由太长（${whyRaw.length} 字）：一句话说清为什么是这只，不要写成小作文`);
-  return { target, setup, action, why: whyRaw || null, expectation, invalidation, confidence, verifyAt };
+  // 持仓性质：决定「跌了怎么办」。同票可同时有长线底仓与日内 T，所以它属于这一笔。
+  const holdRaw = input.hold === undefined || input.hold === null ? '' : String(input.hold).trim();
+  let hold = null;
+  if (holdRaw) {
+    if (!HOLD_KINDS.includes(holdRaw)) {
+      throw new Error(`持仓性质必须是 ${HOLD_KINDS.join(' / ')}（省略则不写这一行），收到「${holdRaw}」`);
+    }
+    hold = holdRaw;
+  }
+  return { target, setup, action, why: whyRaw || null, hold, expectation, invalidation, confidence, verifyAt };
 }
 
 /** F1: append one entry to data/<member>/stock/ledger/YYYY-MM-DD.md. */
@@ -122,6 +131,7 @@ function record({ home, member, draft = {}, date = localDate(), now = new Date()
     setup: entry.setup,
     action: entry.action,
     why: entry.why,
+    hold: entry.hold,
     file: res.file,
     entries: res.count,
     remaining: res.remaining,
@@ -338,6 +348,7 @@ function draftFromFlags(flags) {  if (flags.draft) {
     setup: flags.setup,
     action: flags.action,
     why: flags.why,
+    hold: flags.hold,
     expectation: flags.expectation,
     invalidation: flags.invalidation,
     confidence: flags.confidence,

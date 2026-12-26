@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { resolveMemberPath } = require('../../tenant');
 const { writeAtomic } = require('../../util');
-const { UNTAGGED_SETUP, ACTIONS } = require('./taxonomy');
+const { UNTAGGED_SETUP, ACTIONS, HOLD_KINDS } = require('./taxonomy');
 
 const APP = 'stock';
 const ENTRY_LIMIT = 5;
@@ -83,6 +83,8 @@ function renderEntry(entry) {
   if (entry.action) lines.push(`- 动作: ${entry.action}`);
   // 选票理由：为什么是这一只。一句话，用来在复盘时还原当时的想法。
   if (entry.why) lines.push(`- 选票理由: ${entry.why}`);
+  // 持仓性质：这笔仓打算怎么处理（短线止损 / 长线补仓 / 底仓做T），决定「跌了怎么办」。
+  if (entry.hold) lines.push(`- 持仓性质: ${entry.hold}`);
   lines.push(
     `- 预期: ${entry.expectation}`,
     `- 失效条件: ${entry.invalidation}`,
@@ -105,6 +107,7 @@ function entryFields(entry) {
   const confidence = Number(String(get('- 把握分:') || '').split('/')[0]);
   const result = get('- 验证结果:');
   const actionRaw = get('- 动作:');
+  const holdRaw = get('- 持仓性质:');
   return {
     target: get('- 标的:'),
     setup: get('- 类型:') || UNTAGGED_SETUP,
@@ -112,6 +115,8 @@ function entryFields(entry) {
     action: ACTIONS.includes(actionRaw) ? actionRaw : null,
     actionRaw,
     why: get('- 选票理由:'),
+    hold: HOLD_KINDS.includes(holdRaw) ? holdRaw : null,
+    holdRaw,
     source: get('- 来源:'),
     sourceId: get('- 来源ID:'),
     expectation: get('- 预期:'),

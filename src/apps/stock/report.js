@@ -7,6 +7,8 @@ const { writeAtomic } = require('../../util');
 const policy = require('../../policy');
 const ledger = require('./ledger');
 const quotes = require('./quotes');
+const fillsStore = require('./fills');
+const review = require('./review');
 const { ATTRIBUTIONS, SETUPS, UNTAGGED_SETUP } = require('./taxonomy');
 
 const APP = 'stock';
@@ -131,7 +133,7 @@ function pct(v) {
   return v === null ? '—' : `${(v * 100).toFixed(1)}%`;
 }
 
-function renderReport({ week, entries, calendar, calendarError }) {
+function renderReport({ week, entries, calendar, calendarError, execution }) {
   const s = summarize(entries, calendar);
   const c = s.counts;
   const out = [];
@@ -181,12 +183,14 @@ function renderReport({ week, entries, calendar, calendarError }) {
     out.push(`另有 ${c.overdueUnknown} 条待回填条目无法判定逾期：交易日历取数失败${calendarError ? `（${calendarError}）` : ''}，不做推定。`, '');
   }
 
-  out.push('## 5. 纪律自检（手填）', '');
-  out.push('- [ ] 本周有计划外交易');
+  renderExecution(out, execution);
+
+  out.push('## 6. 纪律自检（手填）', '');
+  out.push('- [ ] 本周有计划外交易（看上面 5 里临时单那几行）');
   out.push('- [ ] 有未按失效条件处理的持仓');
   out.push('- [ ] 有追高开仓', '');
 
-  out.push('## 6. 下周修正（手填，最多 3 条）', '');
+  out.push('## 7. 下周修正（手填，最多 3 条）', '');
   out.push('1. ______', '2. ______', '3. ______', '');
 
   out.push('---', '');
@@ -197,8 +201,85 @@ function renderReport({ week, entries, calendar, calendarError }) {
   return { markdown: `${out.join('\n')}\n`, summary: s };
 }
 
-function saveReport({ home, member, week, markdown }) {
-  const file = resolveMemberPath(home, member, APP, 'reports', `${week.start}.md`);
+function pctOr(v) {
+  return v === null || v === undefined ? '—' : pct(v);
+}
+
+// P2：把「计划单 vs 临时单」的结果并进周报。数据只从 fills + 台账 + 行情来，
+// 一天一天调用 review 的同一套口径，不另写一份判定规则。
+async function buildExecution({ home, member, tenant, week, deps = {} }) {
+  const dates = [];
+  for (let d = parseUTC(week.start); fmtUTC(d) <= week.end; d = new Date(d.getTime() + 86400000)) {
+    dates.push(fmtUTC(d));
+  }
+
+  const days = [];
+  for (const date of dates) {
+    if (!fs.existsSync(fillsStore.fillsPath(home, member, date))) continue;
+    const out = await review.buildReview({ home, member, tenant, date, deps });
+    if (out.status !== 'ok') continue;
+    days.push({ date, counts: out.counts, rates: out.rates, rows: out.rows });
+  }
+
+  const totals = { 'planned-executed': 0, 'planned-missed': 0, adhoc: 0, 'plan-only': 0, 'intraday-t': 0 };
+  const agg = { planned: { win: 0, lose: 0, total: 0 }, adhoc: { win: 0, lose: 0, total: 0 }, t: { win: 0, lose: 0, total: 0 } };
+  const adhocList = [];
+  for (const d of days) {
+    for (const k of Object.keys(totals)) totals[k] += d.counts[k] || 0;
+    for (const k of Object.keys(agg)) {
+      agg[k].win += d.rates[k].win;
+      agg[k].lose += d.rates[k].lose;
+      agg[k].total += d.rates[k].total;
+    }
+    for (const r of d.rows) {
+      if (r.category === 'adhoc') adhocList.push({ date: d.date, target: r.target, t1Text: r.t1Text, note: r.note });
+    }
+  }
+  const finish = (a) => ({ ...a, value: a.total ? a.win / a.total : null });
+
+  const notes = [];
+  for (const [key, name] of [['planned', '计划单'], ['adhoc', '临时单'], ['t', '日内T']]) {
+    if (agg[key].total > 0 && agg[key].total < MIN_SAMPLE) notes.push(`${name}本周只有 ${agg[key].total} 笔可判，样本不足，只记录不下结论`);
+  }
+  const tradeCount = totals['planned-executed'] + totals.adhoc + totals['intraday-t'];
+
+  return {
+    days: days.map((d) => ({ date: d.date, counts: d.counts, rates: d.rates })),
+    totals: { ...totals, tradeCount },
+    rates: { planned: finish(agg.planned), adhoc: finish(agg.adhoc), t: finish(agg.t) },
+    adhocList,
+    notes,
+  };
+}
+
+function renderExecution(out, execution) {
+  out.push('## 5. 执行质量（计划 vs 实际成交）', '');
+  if (!execution || execution.days.length === 0) {
+    out.push('本周没有登记任何成交，无法评估「计划 vs 临时单」。先 `stock fills --from <文件> --confirm` 登记。', '');
+    return;
+  }
+  out.push('| 日期 | 计划内执行 | 计划内未执行 | 临时单 | 日内T | 计划单胜率 | 临时单胜率 |');
+  out.push('|---|---|---|---|---|---|---|');
+  for (const d of execution.days) {
+    out.push(`| ${d.date} | ${d.counts['planned-executed']} | ${d.counts['planned-missed']} | ${d.counts.adhoc} | ${d.counts['intraday-t']} | ${pctOr(d.rates.planned.value)} | ${pctOr(d.rates.adhoc.value)} |`);
+  }
+  out.push('');
+  const t = execution.totals;
+  const r = execution.rates;
+  out.push(`- 本周成交 ${execution.days.length} 天：计划内执行 ${t['planned-executed']} 笔、计划内未执行 ${t['planned-missed']} 条、临时单 ${t.adhoc} 笔、日内T ${t['intraday-t']} 对。`);
+  if (t.tradeCount > 0) out.push(`- 临时单占比 ${pct(t.adhoc / t.tradeCount)}（临时单 ${t.adhoc} ÷ 独立判断 ${t.tradeCount} 笔）。`);
+  out.push(`- 计划单 T+1 胜率 ${pctOr(r.planned.value)}（${r.planned.win} 胜 / ${r.planned.lose} 负 / ${r.planned.total} 笔可判）｜临时单 T+1 胜率 ${pctOr(r.adhoc.value)}（${r.adhoc.win} 胜 / ${r.adhoc.lose} 负 / ${r.adhoc.total} 笔可判）。`);
+  out.push(`- 做T ${r.t.total} 对：降成本 ${r.t.win}、抬成本 ${r.t.lose}（成功率 ${pctOr(r.t.value)}，卖价高于买价即成功，当日可判）。`);
+  for (const n of execution.notes) out.push(`- ${n}`);
+  out.push('');
+  if (execution.adhocList.length) {
+    out.push('本周临时单（计划外的每一笔，逐条看）：', '');
+    for (const a of execution.adhocList) out.push(`- ${a.date} ${a.target}：T+1 ${a.t1Text}${a.note ? `；${a.note}` : ''}`);
+    out.push('');
+  }
+}
+
+function saveReport({ home, member, week, markdown }) {  const file = resolveMemberPath(home, member, APP, 'reports', `${week.start}.md`);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   writeAtomic(file, markdown);
   return path.relative(home, file).split(path.sep).join('/');
@@ -222,7 +303,8 @@ async function buildWeekReport({ home, member, tenant, date, save = false, deps 
     calendarError = err.message;
   }
 
-  const { markdown, summary } = renderReport({ week, entries, calendar, calendarError });
+  const execution = await buildExecution({ home, member, tenant, week, deps });
+  const { markdown, summary } = renderReport({ week, entries, calendar, calendarError, execution });
   const file = save ? saveReport({ home, member, week, markdown }) : null;
 
   return {
@@ -231,6 +313,7 @@ async function buildWeekReport({ home, member, tenant, date, save = false, deps 
     status: 'ok',
     week,
     counts: summary.counts,
+    execution,
     calendar: calendar ? { latest: calendar.latest, provider: calendar.provider } : { error: calendarError },
     file,
     markdown,
@@ -410,6 +493,8 @@ module.exports = {
   loadCalendar,
   setupBuckets,
   renderReport,
+  renderExecution,
+  buildExecution,
   renderMonthReport,
   saveReport,
   saveMonthReport,
