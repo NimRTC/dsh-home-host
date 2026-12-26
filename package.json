@@ -1,6 +1,6 @@
 {
   "name": "dsh-home-host",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "DSH home AI host: member x app tenant-isolated apps with data at home; first tenant app is the stock review ledger (post-close expectations, next-day verification, confidence calibration).",
   "main": "index.js",
   "dsh": {
