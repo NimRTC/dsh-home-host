@@ -92,9 +92,13 @@ node scripts/l2-evidence.js --symbol 600487 --date 2026-12-21 --at 13:52:40@38.8
 
 # 11) 逐笔成交审计：一段时间里每笔成交对到当时的逐笔，判顺/逆/持平并汇总
 node scripts/l2-fills-audit.js --home D:\dsh-data --member runshine --from 2026-12-21 --to 2026-12-25
+
+# 12) 时点纪律：这个时点该不该动手（C1 追高 / C2 接跌 / C3 急跌砸只观察），单点或整段
+node scripts/l2-timing-check.js --symbol 600487 --date 2026-12-21 --at 13:52:40 --side buy --px 38.81
+node scripts/l2-timing-check.js --home D:\dsh-data --member runshine --from 2026-12-21 --to 2026-12-25
 ```
 
-L2 取证为什么要旁路、覆盖哪些票、只读怎么保证，见 `docs/06-trade-review.md` 第 5b 节。连接参数走 `L2PG_*` 环境变量或 `<HOMEHOST_HOME>/_secrets/l2pg.json`（仓库里没有任何库口令）。
+L2 取证为什么要旁路、覆盖哪些票、只读怎么保证，见 `docs/06-trade-review.md` 第 5b 节；时点三条约束的口径、阈值与上周复核结果见第 5c 节。连接参数走 `L2PG_*` 环境变量或 `<HOMEHOST_HOME>/_secrets/l2pg.json`（仓库里没有任何库口令）。
 
 导入为什么默认干跑：外部清单里通常**没有把握分**，给过来的剧本也常是「明日剧本」而不是「若…则…」条件句。缺项会进 `blocked` 并逐条说明缺什么，人工把条件句与把握分写进 resolve 文件后才允许落盘；导入的条目会多一行来源标记（`- 来源:`，带稳定 id 的再补 `- 来源ID:` 用于判重），预期区一样落盘即冻结，当日上限仍是 5 条（超限整批拒绝，不写半批）。
 
