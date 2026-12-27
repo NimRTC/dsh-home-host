@@ -89,6 +89,9 @@ node scripts/selfcheck-stock.js --offline     # 不联网版
 # 10) L2 旁路取证（只读本机 PostgreSQL 里的 L2 落库；不进 dataSources 白名单）
 node scripts/l2-evidence.js --symbol 600487 --date 2026-12-21
 node scripts/l2-evidence.js --symbol 600487 --date 2026-12-21 --at 13:52:40@38.81 --at 14:48:00@38.68 --window 3
+
+# 11) 逐笔成交审计：一段时间里每笔成交对到当时的逐笔，判顺/逆/持平并汇总
+node scripts/l2-fills-audit.js --home D:\dsh-data --member runshine --from 2026-12-21 --to 2026-12-25
 ```
 
 L2 取证为什么要旁路、覆盖哪些票、只读怎么保证，见 `docs/06-trade-review.md` 第 5b 节。连接参数走 `L2PG_*` 环境变量或 `<HOMEHOST_HOME>/_secrets/l2pg.json`（仓库里没有任何库口令）。

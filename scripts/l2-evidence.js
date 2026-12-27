@@ -451,8 +451,9 @@ function main() {
 }
 
 module.exports = {
-  assertDate, assertSymbol, assertClock, parseAt, money, signedMoney, qty, int, posInRange,
+  assertDate, assertSymbol, assertClock, parseAt, money, signedMoney, qty, int, posInRange, pct,
   daySql, ordersSql, pointSql, rangeSql, renderReport, parseArgs,
+  loadConfig, runSql, findPsql, NET_EXPR, DEFAULTS,
 };
 
 if (require.main === module) main();
